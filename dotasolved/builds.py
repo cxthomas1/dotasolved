@@ -84,6 +84,7 @@ class Engine:
         self.tier_of = self._neutral_tiers()
         self.decisions: dict[str, list[Decision]] = defaultdict(list)
         self.fits: dict[tuple, Fit] = {}
+        self.weights: dict[str, np.ndarray] = {}  # how much options differ, per family
 
     # --- building decisions -------------------------------------------------
     def decision(self, key, family, picks) -> Decision | None:
@@ -109,6 +110,7 @@ class Engine:
         fits, w = fit_family(ds)
         for d, f in zip(ds, fits):
             self.fits[d.key] = f
+        self.weights[family] = w
         return w
 
     @staticmethod

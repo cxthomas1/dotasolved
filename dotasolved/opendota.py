@@ -1,15 +1,19 @@
-"""Find and fetch matches on OpenDota, cheapest useful call first.
+"""Find and fetch matches on OpenDota.
 
-1. /explorer (SQL, costs 10 calls) lists ranked high-rank matches with both line-ups, a day at a time.
-2. /parsedMatches (100 ids per call) says which matches have replay data. Explorer cannot see that table.
-3. /matches/{id} (1 call) for matches in both lists, choosing those with the heroes we need most.
+1. /explorer (SQL, costs 10 calls) lists a whole day of ranked high-rank matches with both line-ups.
+2. /matches/{id} (1 call) fetches one. We take the hero furthest from its target, then a random listed
+   match with that hero, so a hero's sample is spread over the patch and not picked by who else played.
+
+Nearly every match at this rank has replay data. The few that do not cost one call and are skipped.
 """
 from __future__ import annotations
 
-import os
-import time
-from collections import Counter
 import json
+import os
+import random
+import time
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 from . import config
 from .cache import Cache
@@ -20,7 +24,6 @@ from .normalize import Skip, normalize
 from .store import Store
 
 DAY = 86400
-QUEUE_LOW = 25  # look for more parsed ids when fewer useful matches than this are queued
 
 
 def make_client() -> Client:
@@ -30,25 +33,66 @@ def make_client() -> Client:
     return Client(config.OPENDOTA, Cache(config.DATA / "cache"), limiter, api_key=key)
 
 
+class Picker:
+    """Which match next. Also used without network to work out how long full coverage takes."""
+
+    def __init__(self, listed: list[tuple[int, list[int]]], have: Counter, seed: int = 7):
+        self.have, self.used, self.rng = Counter(have), set(), random.Random(seed)
+        self.pool, self.heroes = defaultdict(list), {}
+        self.add(listed)
+
+    def add(self, listed: list[tuple[int, list[int]]]) -> None:
+        for mid, hs in listed:
+            if mid not in self.heroes:
+                self.heroes[mid] = hs
+                for h in hs:
+                    self.pool[h].append(mid)
+        for h in self.pool:
+            self.rng.shuffle(self.pool[h])
+
+    def next(self, targets: dict[int, int]) -> int | None:
+        """A match for the hero furthest from its target. None when no listed match helps any more."""
+        for h in sorted((h for h in targets if self.have[h] < targets[h]), key=lambda h: (self.have[h] / targets[h], h)):
+            while self.pool[h]:
+                mid = self.pool[h].pop()
+                if mid not in self.used:
+                    self.used.add(mid)
+                    self.have.update(self.heroes[mid])  # taken back by `failed` if the match is no use
+                    return mid
+        return None
+
+    def short(self, targets: dict[int, int]) -> bool:
+        return any(self.have[h] < t for h, t in targets.items())
+
+    def failed(self, mid: int) -> None:
+        self.have.subtract(self.heroes[mid])
+
+
 class Crawler:
-    def __init__(self, client: Client, store: Store, log=print):
+    def __init__(self, client: Client, store: Store, log=print, now=time.time):
         self.c, self.s, self.log = client, store, log
         self.names = {h["name"]: int(i) for i, h in load()["heroes"].items()}
-        self.focus = [self.names[n] for n in config.FOCUS]
-        # The window is fixed on the first run, so every rerun asks for the same, already cached, pages.
-        self.until = store.get("until")
-        if not self.until:
-            self.until = int(time.time()) // DAY * DAY
-            store.set("until", self.until)
+        # Focus heroes first, with more games; then every hero.
+        self.stages = [{self.names[n]: config.FOCUS_GAMES for n in config.FOCUS},
+                       {h: config.TARGET_GAMES for h in self.names.values()}]
+        self.until = int(now() - DAY) // DAY * DAY  # leave the last day for replays to be read
 
-    # 1 ---------------------------------------------------------------------
-    def list_matches(self) -> None:
-        days = [(t, min(t + DAY, self.until)) for t in range(config.PATCH_START, self.until, DAY)]
-        for a, b in reversed(days):
-            if not self.s.get(f"listed:{a}"):
-                n = self._list(a, b)
-                self.s.set(f"listed:{a}", n + 1)
-                self.log(f"listed {time.strftime('%d %b', time.gmtime(a))}: {n} ranked matches")
+    # listing ---------------------------------------------------------------
+    def days(self) -> tuple[list[int], list[int]]:
+        every = list(range(config.PATCH_START, self.until, DAY))
+        done = [a for a in every if self.s.get(f"listed:{a}")]
+        return done, [a for a in every if a not in done]
+
+    def list_next_day(self) -> bool:
+        """List the day furthest from those already listed, so the sample covers the whole patch."""
+        done, left = self.days()
+        if not left:
+            return False
+        a = max(left, key=lambda d: (min((abs(d - x) for x in done), default=0), d))
+        n = self._list(a, a + DAY)
+        self.s.set(f"listed:{a}", n + 1)
+        self.log(f"listed {time.strftime('%d %b', time.gmtime(a))}: {n} ranked matches")
+        return True
 
     def _list(self, a: int, b: int) -> int:
         sql = ("SELECT match_id, start_time, avg_rank_tier, radiant_team, dire_team FROM public_matches "
@@ -67,22 +111,7 @@ class Crawler:
                            for r in rows])
         return len(rows)
 
-    # 2 ---------------------------------------------------------------------
-    def find_parsed(self) -> bool:
-        """One more page of parsed ids, newest first. False when the patch window is used up."""
-        cur = self.s.get("parsed_cursor") or self.s.db.execute("SELECT MAX(id)+1 FROM matches").fetchone()[0]
-        low = self.s.db.execute("SELECT MIN(id) FROM matches").fetchone()[0]
-        if cur is None or cur <= low:
-            return False
-        ids = [int(r["match_id"]) for r in self.c.get("/parsedMatches", {"less_than_match_id": cur})]
-        if not ids:
-            return False
-        found = self.s.mark_parsed(ids)
-        self.s.set("parsed_cursor", min(ids))
-        self.s.set("parsed_pages", [a + b for a, b in zip(self.s.get("parsed_pages", [0, 0]), (1, found))])
-        return True
-
-    # 3 ---------------------------------------------------------------------
+    # fetching ----------------------------------------------------------------
     def have(self) -> Counter:
         """Usable games per hero so far."""
         n = Counter()
@@ -93,37 +122,63 @@ class Crawler:
     def run(self, max_matches: int | None = None) -> str:
         """Fetch until every hero has enough, the data runs out or the quota does. Returns the reason."""
         try:
-            self.list_matches()
-            have, done = self.have(), 0
-            for wanted in (self.focus, sorted(self.names.values())):
-                while True:
-                    need = {h: config.TARGET_GAMES - have[h] for h in wanted if have[h] < config.TARGET_GAMES}
-                    if not need:
-                        break
-                    if max_matches is not None and done >= max_matches:
-                        return "stopped at --max-matches"
-                    todo = [(sum(need.get(h, 0) for h in hs), i, hs) for i, hs in self.s.todo(parsed_only=True)]
-                    todo = sorted((x for x in todo if x[0] > 0), reverse=True)
-                    if len(todo) < QUEUE_LOW and self.find_parsed():
-                        continue
-                    if not todo:
-                        break  # nothing left for these heroes
-                    for _, mid, hs in todo[:QUEUE_LOW]:
-                        if self.fetch(mid) == "ok":
-                            have.update(hs)
-                        done += 1
-                        if done % 100 == 0:
-                            self.log(f"{done} matches this run, {self.c.limiter.left_today()} calls left today, "
-                                     + ", ".join(f"{n} {have[self.names[n]]}" for n in config.FOCUS))
-            return "all matches with replay data are in" if need else "every hero has enough games"
+            self._finish_cached()
+            picker, done = Picker(self.s.todo(), self.have()), 0
+            size = config.WORKERS_KEYED if self.c.api_key else config.WORKERS
+            with ThreadPoolExecutor(size) as threads:
+                for targets in self.stages:
+                    while picker.short(targets):
+                        batch = []
+                        while len(batch) < size * 4 and (max_matches is None or done + len(batch) < max_matches):
+                            mid = picker.next(targets)
+                            if mid is None:
+                                break
+                            batch.append(mid)
+                        if not batch:
+                            if max_matches is not None and done >= max_matches:
+                                return "stopped at --max-matches"
+                            if not self.list_next_day():
+                                break  # every match of the patch with these heroes is in
+                            picker.add(self.s.todo())
+                            continue
+                        self._fetch(batch, picker, threads)
+                        if (done + len(batch)) // 100 > done // 100:
+                            self.log(f"{done + len(batch)} matches this run, calls left today: {self.c.limiter.left_today()}, "
+                                     + ", ".join(f"{n} {picker.have[self.names[n]]}" for n in config.FOCUS))
+                        done += len(batch)
+            return "every match of the patch is in" if picker.short(self.stages[1]) else "every hero has enough games"
         except DailyQuotaExhausted as e:
             return str(e)
 
-    def fetch(self, mid: int) -> str:
+    def _fetch(self, batch: list[int], picker: Picker, threads: ThreadPoolExecutor) -> None:
+        """Download together, store one by one. What arrived before a quota stop is kept."""
+        stop = None
+        for mid, job in [(m, threads.submit(self.c.get, f"/matches/{m}")) for m in batch]:
+            try:
+                body = job.result()
+            except DailyQuotaExhausted as e:
+                stop = e
+                continue
+            except ApiError as e:
+                self.log(f"match {mid}: {e}. Left for the next run")
+                picker.failed(mid)
+                continue
+            if self.store(mid, body) != "ok":
+                picker.failed(mid)
+        if stop:
+            raise stop
+
+    def _finish_cached(self) -> None:
+        """Use responses that are on disk but were not processed, for example after a crash."""
+        for mid, _ in self.s.todo():
+            url = f"{self.c.base}/matches/{mid}"
+            if self.c.cache.has(url) and (hit := self.c.cache.get(url)):
+                self.store(mid, hit["body"])
+
+    def store(self, mid: int, body: dict | None) -> str:
         rank = self.s.db.execute("SELECT rank FROM matches WHERE id=?", (mid,)).fetchone()[0]
         try:
-            rec = normalize(self.c.get(f"/matches/{mid}"), rank)
-            self.s.finish(mid, "ok", rec)
+            self.s.finish(mid, "ok", normalize(body, rank))
             return "ok"
         except Skip as e:
             self.s.finish(mid, str(e))
@@ -131,36 +186,24 @@ class Crawler:
 
     # estimate ---------------------------------------------------------------
     def estimate(self) -> dict:
-        """What full coverage would take, from the line-ups of the matches we know about."""
-        have = self.have()
-        ok = self.s.db.execute("SELECT COUNT(*) FROM matches WHERE status='ok'").fetchone()[0]
-        tried = self.s.db.execute("SELECT COUNT(*) FROM matches WHERE status IS NOT NULL").fetchone()[0]
-        listed = [hs for _, hs in self.s.todo(parsed_only=False)]
-        seen = Counter(h for hs in listed for h in hs)
-        total = max(len(listed), 1)
-        need = {h: max(config.TARGET_GAMES - have[h], 0) for h in self.names.values()}
-        # matches containing hero h are a fixed share of all matches; the rarest hero sets the total
-        by_hero = {h: need[h] / (seen[h] / total) if seen[h] else None for h in need}
-        known = [v for v in by_hero.values() if v]
-        pages, found = self.s.get("parsed_pages", [0, 0])
-        per_match = 1 / max(ok / tried, 0.05) + (pages / found if found else 0) if tried else None
-        # picking matches by need lets rare heroes share games, so half the heroes set a realistic figure
-        matches = int(np_percentile(known, 90)) if known else 0
-        calls = int(matches * per_match) if per_match else None
-        return {"done": sum(v == 0 for v in need.values()), "heroes": len(need), "ok": ok, "tried": tried,
-                "matches_needed": matches, "slowest": int(max(known, default=0)), "calls": calls,
-                "days_free": calls / config.FREE[1] if calls else None,
-                "hours_key": calls / config.KEYED[0] / 60 if calls else None, "usd": calls / 10_000 if calls else None,
-                "parsed_share": self._parsed_share()}
-
-    def _parsed_share(self) -> float | None:
-        cur = self.s.get("parsed_cursor")
-        if not cur:
-            return None
-        a, b = self.s.db.execute("SELECT COUNT(*), SUM(parsed=1) FROM matches WHERE id>=?", (cur,)).fetchone()
-        return b / a if a else None
-
-
-def np_percentile(v, q):
-    import numpy as np
-    return np.percentile(v, q)
+        """What full coverage would take: plays the crawl forward on the line-ups already listed."""
+        counts, have = self.s.counts(), self.have()
+        ok = counts.get("ok", 0)
+        tried = sum(n for k, n in counts.items() if k != "listed")
+        yield_ = ok / tried if tried >= 20 else 0.95
+        todo, (done_days, left) = self.s.todo(), self.days()
+        picker, picks = Picker(todo, have), 0
+        for targets in self.stages:
+            while (mid := picker.next(targets)) is not None:
+                picks += 1
+                if picker.rng.random() > yield_:
+                    picker.failed(mid)
+        # Heroes the listed days cannot fill need more days, or more time to pass on this patch.
+        short = {h: t - picker.have[h] for h, t in self.stages[1].items() if picker.have[h] < t}
+        if short and done_days:
+            picks += int(sum(short.values()) / yield_)
+        calls = picks + (10 * len(left) if short else 0)
+        return {"done": sum(have[h] >= t for h, t in self.stages[1].items()), "heroes": len(self.names),
+                "ok": ok, "tried": tried, "matches_needed": picks, "calls": calls, "days_free": calls / config.FREE[1],
+                "hours_key": calls / config.KEYED[0] / 60, "usd": calls / 10_000,
+                "days_listed": len(done_days), "days_total": len(done_days) + len(left)}

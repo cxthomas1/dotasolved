@@ -27,15 +27,17 @@ MIN_OPTION = 15         # options seen fewer times are pooled into "other"
 SWITCH_PROB = 0.90      # needed to recommend something other than the most common pick
 CRED = 0.90             # width of the credible intervals shown
 TARGET_GAMES = 500      # matches wanted per hero
+FOCUS_GAMES = 1000      # and for the focus heroes
 
 # --- crawl order ------------------------------------------------------------
-# Finished first; every other hero follows. One hero per position, all popular at high rank.
-FOCUS = ["Juggernaut", "Puck", "Centaur Warrunner", "Tusk", "Crystal Maiden"]
+# Finished first; every other hero follows. One often-picked hero per position, 1 to 5.
+FOCUS = ["Sven", "Void Spirit", "Sand King", "Rubick", "Lion"]
+WORKERS, WORKERS_KEYED = 4, 24  # parallel downloads; the limiter is shared, so this only hides latency
 
 # --- OpenDota ---------------------------------------------------------------
 OPENDOTA = "https://api.opendota.com/api"
 FREE = (55, 2950)       # per minute, per UTC day. The published limits are 60 and 3,000
-KEYED = (280, None)     # with a key: 300 a minute in the source, no daily cap, $0.01 per 100 calls
+KEYED = (1200, None)    # with a key: /metadata says 3,000 a minute, no daily cap, $0.01 per 100 calls
 
 
 def load_env(path: Path = ROOT / ".env") -> None:

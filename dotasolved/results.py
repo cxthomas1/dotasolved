@@ -98,25 +98,25 @@ def start_inclusion(e: Engine, rows) -> list[dict]:
     return [{"id": k, "share": round(v / n, 3), "avg": round(copies[k] / v, 1), "n": v} for k, v in c.most_common(9) if v / n >= 0.15]
 
 
-def placebo(e: Engine, seed=7) -> dict:
-    """Shuffle who picked what inside every decision and rerun. Real edges vanish, so whatever is
-    still called high confidence is the method's false alarm rate."""
+def placebo(e: Engine, rounds=5, seed=7) -> dict:
+    """Shuffle who picked what inside every decision and grade again. Real edges vanish, so whatever is
+    still called high confidence is a false alarm. How much options can differ stays as learned from the
+    real picks; relearning it from shuffled ones would shrink everything to zero and flatter the method."""
     rng = np.random.default_rng(seed)
-    out = {"decisions": 0, "high": 0, "switched": 0}
-    for fam, ds in e.decisions.items():
-        if fam.startswith("item_done") or not ds:
-            continue
-        fake = [Decision(d.key, fam, [d.label[i] for i in rng.permutation(len(d.label))], d.resid, d.chance, d.player,
-                         d.pooled, dict(d.prior)) for d in ds]
-        keep = {d.key: e.fits[d.key] for d in ds if d.key in e.fits}
-        fits, _ = fit_family(fake)
-        for d, f in zip(ds, fits):
-            e.fits[d.key] = f
-        for d in ds:
-            r = e.recommend(d.key)
-            if r["status"] == "ok":
-                out["decisions"] += 1; out["high"] += r["grade"] == "high"; out["switched"] += r["switched"]
-        e.fits.update(keep)
+    out = {"decisions": 0, "high": 0, "switched": 0, "rounds": rounds}
+    real = dict(e.fits)
+    for _ in range(rounds):
+        for fam, ds in e.decisions.items():
+            if fam.startswith("item_done") or not ds:
+                continue
+            fake = [Decision(d.key, fam, [d.label[i] for i in rng.permutation(len(d.label))], d.resid, d.chance, d.player,
+                             d.pooled, dict(d.prior)) for d in ds]
+            for d, f in zip(ds, fit_family(fake, e.weights[fam])[0]):
+                e.fits[d.key] = f
+                r = e.recommend(d.key)
+                if r["status"] == "ok":
+                    out["decisions"] += 1; out["high"] += r["grade"] == "high"; out["switched"] += r["switched"]
+    e.fits = real
     return out
 
 

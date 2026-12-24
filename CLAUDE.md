@@ -33,7 +33,7 @@ features are open: use judgment, and explain any better method in the reply and 
 | `config.py` | every filter and threshold, and `PATCH` / `PATCH_START` |
 | `limiter.py` | one budget in SQLite shared by all processes; server headers win over our count |
 | `cache.py`, `client.py` | every response kept as gzip JSON; the only network code |
-| `opendota.py` | what to fetch next: focus heroes first, then whichever heroes lack games |
+| `opendota.py` | what to fetch next: focus heroes to 1,000 games, then every hero to 500; the time estimate |
 | `normalize.py` | raw match to compact record, or the reason it is dropped |
 | `store.py` | progress in `data/state.sqlite` |
 | `baseline.py` | P(win) from gold lead, XP lead, own farm, draft, side, minute |
@@ -50,10 +50,10 @@ OpenDota, because it needs no key, its SQL explorer lists ranked high-rank match
 returns purchases with times, gold lead per minute, skill order, neutral crafts and estimated position.
 
 - Free tier: 60 calls a minute, 3,000 a UTC day, per IP. We use 55 and 2,950. A key costs $0.01 per 100 calls.
-- `/explorer` and parse requests count as 10 calls. Explorer cannot see which matches are parsed, so its
-  list is crossed with `/parsedMatches`.
+- `/explorer` and parse requests count as 10 calls. One explorer query lists a day: 14,000 to 24,000 matches.
+- Listed matches are fetched directly. All 211 listed matches checked on 23 and 24 Dec had replay data, so
+  crossing the list with `/parsedMatches` would cost more than the few misses. Misses are counted on the page.
 - `avg_rank_tier` tops out at 75: ten Immortals average to 75. A cutoff of 80 returns nothing.
-- Only parsed matches have item times. Somebody asked for those parses, so the sample is not random.
 - Games with anyone above about 8,500 MMR are hidden from every public API.
 - STRATZ is the way to scale: it parses most games itself and takes 10 to 20 matches per request. It needs a
   token (`STRATZ_TOKEN`) and the owner's agreement. Its aggregates cannot be corrected for gold lead, and

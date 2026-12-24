@@ -34,14 +34,15 @@ def main(argv=None):
     if a.cmd == "status":
         print(store.counts()); print(crawler.estimate())
         return
-    if a.cmd == "run":
-        while True:
-            why = crawler.run(a.max_matches)
-            print(why)
-            if not (a.wait and "daily quota" in why):
-                break
-            time.sleep(max(next_utc_midnight(time.time()) - time.time(), 0) + 60)
     from .page import write_page
+    while a.cmd == "run":
+        why = crawler.run(a.max_matches)
+        print(why, flush=True)
+        if not (a.wait and "daily quota" in why):
+            break
+        if store.counts().get("ok"):
+            print(write_page(store, crawler), flush=True)  # a page to read while waiting
+        time.sleep(max(next_utc_midnight(time.time()) - time.time(), 0) + 5)
     print(write_page(store, crawler))
 
 

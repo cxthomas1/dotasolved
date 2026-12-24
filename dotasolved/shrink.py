@@ -117,13 +117,14 @@ def tau_weights(summaries) -> np.ndarray:
     return w / w.sum()
 
 
-def fit_family(decisions: list[Decision]) -> tuple[list[Fit], np.ndarray]:
+def fit_family(decisions: list[Decision], w: np.ndarray | None = None) -> tuple[list[Fit], np.ndarray]:
+    """Fit every decision of one kind. `w` reuses tau weights learned elsewhere instead of learning them."""
     rows = []
     for d in decisions:
         labels, n, mean, se2 = d.summary()
         pr = [d.prior.get(l, (0.0, 0.0)) for l in labels]
         rows.append((labels, n, mean, se2, np.array([p[0] for p in pr]), np.array([p[1] for p in pr])))
-    w = tau_weights(rows)
+    w = tau_weights(rows) if w is None else w
     fits = []
     for labels, n, mean, se2, m0, v0 in rows:
         parts = [(wi, *_posterior(mean, se2, m0, v0, t)[:2]) for wi, t in zip(w, TAUS) if wi > 1e-6]

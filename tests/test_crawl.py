@@ -27,7 +27,7 @@ class Reply:
 
 
 class FakeOpenDota:
-    """200 ranked matches over two days; every second one is parsed; some explorer days time out."""
+    """200 ranked matches over two days; every fifth has no replay data; some explorer days time out."""
 
     def __init__(self):
         self.headers, self.calls = {}, []
@@ -37,7 +37,7 @@ class FakeOpenDota:
         self.rows = {1000 + i: config.PATCH_START + i * 2 * DAY // 200 for i in range(200)}
 
     def get(self, url, headers=None, timeout=None):
-        u = urlsplit(url); q = parse_qs(u.query); self.calls.append(u.path)
+        u = urlsplit(url); q = parse_qs(u.query); self.calls.append(url)
         if u.path.endswith("/explorer"):
             sql = q["sql"][0]
             assert "lobby_type = 7" in sql and "game_mode = 22" in sql and "avg_rank_tier >= 75" in sql
@@ -46,9 +46,6 @@ class FakeOpenDota:
                 return Reply({"err": "canceling statement due to statement timeout", "rows": []}, 400)
             return Reply({"rows": [dict(match_id=str(m), start_time=t, avg_rank_tier=75, radiant_team=self.lineup[:5],
                                         dire_team=self.lineup[5:]) for m, t in self.rows.items() if a <= t < b]})
-        if u.path.endswith("/parsedMatches"):
-            top = int(q["less_than_match_id"][0])
-            return Reply([{"match_id": str(m)} for m in sorted(range(980, top), reverse=True) if m % 2 == 0][:100])
         mid = int(u.path.rsplit("/", 1)[1])
         m = copy.deepcopy(RAW)
         m.update(match_id=mid, lobby_type=7, game_mode=22, start_time=self.rows[mid])
@@ -56,51 +53,66 @@ class FakeOpenDota:
             p.update(hero_id=h, lane_role=1)
         if mid % 10 == 0:
             m["players"][0]["leaver_status"] = 3
+        elif mid % 5 == 0:
+            m["version"] = None
         return Reply(m)
 
 
 @pytest.fixture
 def crawl(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TARGET_GAMES", 60)
+    monkeypatch.setattr(config, "FOCUS_GAMES", 60)
     server = FakeOpenDota()
 
     def make(per_day):
         store = Store(tmp_path / "state.sqlite")
-        store.set("until", config.PATCH_START + 2 * DAY)
         client = Client(config.OPENDOTA, Cache(tmp_path / "cache"),
                         Limiter(tmp_path / "l.sqlite", "x", Limits(10_000, per_day)), session=server)
-        return Crawler(client, store, log=lambda *_: None), store
+        return Crawler(client, store, log=lambda *_: None, now=lambda: config.PATCH_START + 3 * DAY), store
     return make, server
 
 
 def test_quota_stop_then_resume_repeats_nothing(crawl):
     make, server = crawl
-    c, store = make(per_day=80)
+    c, store = make(per_day=60)
     assert "daily quota" in c.run()
     first = store.counts()
     assert 0 < first["ok"] < 60
-    before = list(server.calls)
     c, store = make(per_day=10_000)
     c.run()
     assert store.counts()["ok"] >= 60
-    matches = [p for p in server.calls if "/matches/" in p]
-    assert len(matches) == len(set(matches)), "a match was fetched twice"
-    assert not [p for p in server.calls[len(before):] if p.endswith("/explorer")], "listed days were asked for again"
+    answered = [u for u in server.calls if "/matches/" in u or "explorer" in u]
+    assert len(answered) == len(set(answered)), "something was asked for twice"
 
 
-def test_only_parsed_matches_are_fetched_and_abandons_dropped(crawl):
-    make, server = crawl
+def test_unusable_matches_are_counted_and_replaced(crawl):
+    make, _ = crawl
     c, store = make(per_day=10_000)
     c.run()
-    ids = [int(p.rsplit("/", 1)[1]) for p in server.calls if "/matches/" in p]
-    assert ids and all(i % 2 == 0 for i in ids)
-    assert store.counts()["someone abandoned"] > 0
+    n = store.counts()
+    assert n["not parsed"] > 0 and n["someone abandoned"] > 0
+    focus = c.names[config.FOCUS[0]]
+    assert c.have()[focus] >= 60
     assert all(r["rank"] == 75 for r in store.records())
 
 
-def test_estimate_counts_what_is_left(crawl):
+def test_downloaded_but_unprocessed_matches_are_used(crawl):
+    make, server = crawl
+    c, store = make(per_day=10_000)
+    c.list_next_day()
+    mid = store.todo()[1][0]
+    c.c.get(f"/matches/{mid}")
+    c.run(max_matches=0)
+    assert store.db.execute("SELECT status FROM matches WHERE id=?", (mid,)).fetchone()[0]
+
+
+def test_estimate_agrees_with_the_real_crawl(crawl):
     make, _ = crawl
-    c, _ = make(per_day=10_000)
-    c.run(max_matches=20)
-    e = c.estimate()
-    assert e["ok"] < 30 and e["matches_needed"] > 0 and e["calls"] >= e["matches_needed"]
+    c, store = make(per_day=10_000)
+    hero = c.names[config.FOCUS[0]]
+    c.stages = [{hero: 60}, {hero: 60}]
+    c.run(max_matches=30)
+    tried = lambda: sum(n for k, n in store.counts().items() if k != "listed")
+    before, guess = tried(), c.estimate()["matches_needed"]
+    c.run()
+    assert abs(guess - (tried() - before)) <= 16  # up to one batch
