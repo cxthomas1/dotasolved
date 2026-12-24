@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dota Solved</title>
 <meta name="claude:search" content="Dota 2 hero builds by position from high-rank ranked matches: starting items, item order, skill order, talents and neutral items, each with sample size and confidence. Pick a hero and a position to see its build and how the alternatives compare.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Alegreya+Sans:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:dark;--bg:#0c2320;--deep:#071815;--panel:#12302c;--line:#2a4b45;--ink:#f4eddc;--soft:#b5c4bb;--hot:#ff6a45}
 *{box-sizing:border-box;min-width:0}
@@ -22,97 +22,135 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 #heroes .thin{color:var(--soft)}#heroes p{margin:14px 8px 4px;color:var(--soft);font-size:15px}
 .top{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.top img{width:128px;border-radius:6px}.top p{margin:4px 0 0;color:var(--soft)}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}.tabs button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px}
-.tabs button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a04;font-weight:700}
+.tabs .thin{border-style:dashed;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a04;font-weight:700}
+#note{margin:0}#note:not(:empty){margin-bottom:18px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
 section{border-top:1px solid var(--line);padding-block:22px}section>p{margin:0 0 12px;color:var(--soft);max-width:72ch}
 .row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0}
 .row+.row,details+details{border-top:1px solid var(--line)}
 .ico{width:52px;height:38px;background:var(--panel);border-radius:4px;overflow:hidden;display:block}.ico img{width:100%;height:100%;object-fit:cover;display:block}
 .row b{font-weight:700;font-size:18px}.row span{display:block;color:var(--soft);font-size:15px}
-.grade{display:flex;gap:7px;align-items:center;white-space:nowrap;font-size:15px}.pips{display:flex;gap:3px}.pips i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink)}.pips i.on{background:var(--ink)}
+.grade{display:flex;gap:7px;align-items:center;white-space:nowrap;font-size:15px}.pips{display:flex;gap:3px}li .pips{display:inline-flex;margin-right:7px}.pips i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink)}.pips i.on{background:var(--ink)}
 summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}summary:hover b{text-decoration:underline;text-underline-offset:3px}
 .alts{padding:4px 0 16px 64px;font-size:15px}.alts p{margin:0 0 8px;color:var(--soft)}
-.alt{display:grid;grid-template-columns:minmax(0,1.3fr) 92px minmax(110px,1fr) 150px;gap:10px;align-items:center;padding:4px 0}
+.alt{display:grid;grid-template-columns:minmax(0,1.3fr) 104px minmax(110px,1fr) 150px;gap:10px;align-items:center;padding:4px 0}
+.alt p{grid-column:1/-1;margin:-4px 0 4px}
 .alt em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--soft)}.alt.pick strong{color:var(--ink)}.alt strong{font-weight:500;color:var(--soft)}.alt.pick strong{font-weight:700}
 .ci{position:relative;height:16px}.ci::before{content:"";position:absolute;inset:0 auto 0 50%;width:1px;background:var(--soft)}
 .ci i{position:absolute;top:7px;height:2px;background:var(--soft)}.ci u{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
 .no{color:var(--soft);padding:8px 0;margin:0}
-.set{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}.set div{display:grid;justify-items:center;width:76px;font-size:14px;line-height:1.2;text-align:center;gap:4px}
-.skills{overflow-x:auto}.skills table{border-collapse:separate;border-spacing:3px;font-size:15px}.skills th{font-weight:500;text-align:start;padding-inline-end:10px;white-space:nowrap}
-.skills td{width:30px;height:30px;text-align:center;background:var(--panel);border-radius:4px;color:transparent}.skills td.on{background:var(--ink);color:var(--deep);font-weight:700}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}
+.set{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}.set div{display:grid;justify-items:center;width:76px;font-size:14px;line-height:1.2;text-align:center;gap:4px;align-content:start}
+.skills{overflow-x:auto}.skills table{border-collapse:separate;border-spacing:3px;font-size:15px}.skills th{font-weight:500;text-align:start;padding-inline-end:10px;white-space:nowrap;position:sticky;left:0;background:var(--bg)}
+.skills td{width:30px;min-width:30px;height:30px;text-align:center;background:var(--panel);border-radius:4px}.skills td.on{background:var(--ink);color:var(--deep);font-weight:700}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}.two .alt{grid-template-columns:minmax(0,1fr) 146px}.two .ci{grid-column:1}
 .how{background:var(--deep);padding-block:36px}.how .two{gap:28px 48px}.how p,.how li{color:var(--soft);max-width:68ch}.how ul{padding-inline-start:20px;margin:0}
-.how table{border-collapse:collapse;font-size:15px}.how td,.how th{padding:4px 18px 4px 0;text-align:start;font-weight:400;font-variant-numeric:tabular-nums}.how th{color:var(--soft)}a{color:var(--ink)}
+.how table{border-collapse:collapse;font-size:15px}.how td,.how th{padding:4px 11px 4px 0;text-align:start;font-weight:400;font-variant-numeric:tabular-nums}.how th{color:var(--soft)}a{color:var(--ink)}
+@media(max-width:1100px){#build .two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}#heroes{max-height:230px}.two{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.alts{padding-left:0}.alt{grid-template-columns:minmax(0,1fr) 84px}.alt .ci{grid-column:1}.top img{width:96px}.grade span{display:none}}
+@media(max-width:600px){.alts{padding-left:0}.alt{grid-template-columns:minmax(0,1fr) 146px}.alt .ci{grid-column:1}.top img{width:96px}.row{gap:10px}.row .grade{flex-direction:column;align-items:flex-end;gap:5px}}
 </style></head><body>
-<header><div class="wrap"><h1>Dota Solved</h1><p id="lead"></p></div></header>
-<div class="wrap"><main><nav aria-label="Heroes"><input id="find" type="search" placeholder="Find a hero" aria-label="Find a hero"><div id="heroes"></div></nav><div id="build"></div></main></div>
+<header><div class="wrap"><h1>Dota Solved</h1><p id="lead"></p><p id="focus" hidden></p></div></header>
+<div class="wrap"><main><nav aria-label="Heroes"><input id="find" type="search" placeholder="Find a hero" aria-label="Find a hero"><div id="heroes"></div></nav><div><p id="note" role="status"></p><div id="build"></div></div></main></div>
 <div class="how"><div class="wrap"><h2>How sure is this?</h2><div class="two" id="how" style="margin-top:20px"></div></div></div>
 <script>{
-const D=/*DATA*/null,N=D.names,CDN='https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/';
-const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const D=/*DATA*/null,N=D.names,R=D.rules,E=D.estimate,CDN='https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/';
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),cap=s=>s[0].toUpperCase()+s.slice(1);
 const pct=x=>Math.round(100*x)+'%',pts=x=>{const v=(100*x).toFixed(1);return v==='-0.0'||v==='0.0'?'0.0':(x>0?'+':'−')+v.replace('-','')},num=n=>n.toLocaleString('en');
-const date=t=>new Date(t*1000).toLocaleDateString('en',{day:'numeric',month:'short',timeZone:'UTC'});
+const date=t=>new Date(t*1000).toLocaleDateString('en',{day:'numeric',month:'short',timeZone:'UTC'}),games=n=>num(n)+(n===1?' game':' games');
 const ROLE={1:'Carry',2:'Mid',3:'Offlane',4:'Support',5:'Hard support'};
 const img=(dir,key)=>`<img loading="lazy" alt="" src="${CDN}${dir}/${esc(key)}.png" onerror="this.remove()">`;
-const item=k=>N.items[k]?.name??String(k).replaceAll('_',' '),icon=k=>`<span class="ico">${img('items',k)}</span>`;
-const grade=r=>{const n={high:3,medium:2,low:1}[r.grade];return `<div class="grade" title="${esc(r.why)}"><span>${r.grade[0].toUpperCase()+r.grade.slice(1)}</span><div class="pips" role="img" aria-label="${r.grade} confidence">${[1,2,3].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div></div>`};
-const none=(what,r)=>`<p class="no">${what}: not enough data (${num(r?.n??0)} games).</p>`;
-const alts=(r,name)=>{const S=.12,x=v=>50+50*Math.max(-1,Math.min(1,v/S));return `<div class="alts"><p>${esc(r.why[0].toUpperCase()+r.why.slice(1))}.${r.switched?` The most common pick is ${esc(name(r.common))}.`:''}</p>`+
- r.options.map(o=>{const me=String(o.id)===String(r.pick);return `<div class="alt ${me?'pick':''}"><strong>${esc(name(o.id))}</strong><em>${num(o.n)} · ${pct(o.share)}</em><div class="ci" title="${pts(o.lo)} to ${pts(o.hi)} points of win rate"><i style="left:${x(o.lo)}%;width:${x(o.hi)-x(o.lo)}%"></i><u style="left:${x(o.edge)}%"></u></div><em>${pts(o.edge)} (${pts(o.lo)} to ${pts(o.hi)})</em></div>`}).join('')+'</div>'};
-const line=(r,name,ico,extra='')=>`<details><summary class="row">${ico}<div><b>${esc(name(r.pick))}</b><span>${extra}${num(r.picks)} of ${num(r.n)} games (${pct(r.share)})</span></div>${grade(r)}</summary>${alts(r,name)}</details>`;
+const KEEP='Keep your current artifact',item=k=>k==='keep'?KEEP:N.items[k]?.name??cap(String(k).replaceAll('_',' '));
+const icon=k=>k==='keep'?'<span></span>':`<span class="ico">${N.items[k]?img('items',k):''}</span>`; // a key without a name has no picture either
+const pips=(g,label)=>`<div class="pips" role="img" aria-label="${label}">${['low','medium','high'].map((x,i,a)=>`<i class="${i<=a.indexOf(g)?'on':''}"></i>`).join('')}</div>`;
+const grade=r=>`<div class="grade" title="${esc(cap(r.why))}"><span>${cap(r.grade)}</span>${pips(r.grade,r.grade+' confidence')}</div>`;
+// limit "games" with enough games means that every option was too rare to be told apart
+const none=(what,r)=>{const few=r.limit==='games'&&r.n<R.min_decisions;return `<p class="no">${what}: not enough data. ${
+ few?(r.n?`Only ${games(r.n)} ${r.n===1?'shows':'show'} this choice, and ${R.min_decisions} are needed.`:'No game shows this choice.'):
+ `${games(r.n)} show this choice, but ${r.limit==='players'?`the most common pick comes from fewer than ${R.min_players} players`:`no option was picked in ${R.min_picks} of them`}.`}</p>`};
+const twice=(o,end)=>{const [a,b]=[o.open,o.done].map(x=>Math.round(1000*x)/10);return o.open==null||o.done==null||(a*b>=0&&Math.abs(a-b)<3)?'':
+ `<p>The two scores differ: ${pts(o.open)} from when the choice opened, ${pts(o.done)} from when it was ${end}.</p>`};
+const alts=(r,name,note,end)=>{const S=.12,x=v=>50+50*Math.max(-1,Math.min(1,v/S));return `<div class="alts"><p>${esc(cap(r.why))}.${r.switched?` The most common pick is ${esc(name(r.common))}.`:''}</p>${note?`<p>${note}</p>`:''}`+
+ r.options.map(o=>{const me=String(o.id)===String(r.pick);return `<div class="alt ${me?'pick':''}"><strong>${esc(name(o.id))}</strong><em>${num(o.n)} · ${pct(o.share)}</em><div class="ci" title="${pts(o.lo)} to ${pts(o.hi)} points of win rate"><i style="left:${x(o.lo)}%;width:${x(o.hi)-x(o.lo)}%"></i><u style="left:${x(o.edge)}%"></u></div><em>${pts(o.edge)} (${pts(o.lo)} to ${pts(o.hi)})</em>${twice(o,end)}</div>`}).join('')+'</div>'};
+const line=(r,name,ico,extra='',note='',end='finished')=>`<details><summary class="row">${ico}<div><b>${esc(name(r.pick))}</b><span>${extra}${num(r.picks)} of ${games(r.n)} (${pct(r.share)})</span></div>${grade(r)}</summary>${alts(r,name,note,end)}</details>`;
 const setName=s=>{const c={};s.forEach(k=>c[k]=(c[k]??0)+1);return Object.entries(c).map(([k,n])=>(n>1?n+'× ':'')+item(k)).join(', ')};
 const setRow=(s)=>{const c={};s.forEach(k=>c[k]=(c[k]??0)+1);return `<div class="set">${Object.entries(c).map(([k,n])=>`<div>${icon(k)}${n>1?n+'× ':''}${esc(item(k))}</div>`).join('')}</div>`};
 const usage=(list,f)=>`<div class="set">${list.map(o=>`<div>${icon(o.id)}${esc(item(o.id))}<br>${f(o)}</div>`).join('')}</div>`;
 
+const sum=a=>a.reduce((x,y)=>x+y,0),HEROES=Object.keys(N.heroes),split=(id,p)=>D.heroes[id].split?.[p]??D.heroes[id].positions[p]?.games??0;
+// positions worth a tab: every commonly played one, with or without a build
+const tabs=id=>Object.keys(ROLE).filter(p=>D.heroes[id].positions[p]||split(id,p)&&split(id,p)>=R.position_share*sum(Object.values(D.heroes[id].split)));
+// 0: some position has a first big item. 1: some answers, but none for that. 2: no position has enough games
+const group=id=>{const P=Object.values(D.heroes[id].positions);return P.some(p=>p.slots[0]?.status==='ok')?0:P.length?1:2};
+
+function unfinished(r){const out=r.reached-r.finished-r.guessed;return (r.guessed?`${num(r.finished)} of these ${games(r.n)} finished an item at this step. The other ${r.guessed===1?'one ended first and counts':num(r.guessed)+' ended first and count'} by the parts already bought.`:`All ${games(r.n)} finished an item at this step.`)
+ +(out>0?` ${num(out)} more ended with too few parts to tell, and ${out===1?'is':'are'} left out.`:'')}
+function artifact(n,from){const r=n.artifact;if(r.status!=='ok')return none(`Tier ${n.tier} artifact`,r);const rest=r.order.slice(1).map(k=>k==='keep'?KEEP.toLowerCase():esc(item(k))).join(', then ');
+ return line(r,item,icon(r.pick),`Tier ${n.tier}, from ${from} min · `)+(rest||r.keep?`<p class="no">${rest?`If it is not offered: ${rest}. `:''}${r.keep?`Players kept their current artifact in ${num(r.keep.n)} of ${games(r.n)} (${pct(r.keep.share)}).`:''}</p>`:'')}
+
 function build(id,pos){
- const h=N.heroes[id],d=D.heroes[id],P=d.positions,b=P[pos],ab=k=>N.abilities[k]?.name??'Ability '+k;
- let s=`<div class="top">${img('heroes',h.key)}<div><h2>${esc(h.name)}</h2><p>${num(d.games)} ranked games in the sample${b?`, ${num(b.games)} in this position`:''}</p></div></div>`;
- const keys=Object.keys(P);
- if(!b){const best=Object.entries(d.split??{}).sort((a,z)=>z[1]-a[1]).map(([p,n])=>`${ROLE[p]} ${n}`).join(', ');
-  return s+`<section><h3>Not enough data yet</h3><p>A position needs at least ${D.rules.min_decisions} games before this page recommends anything. ${best?'So far: '+best+'.':''}</p></section>`}
- s+=`<div class="tabs" role="group" aria-label="Position">${keys.map(p=>`<button data-pos="${p}" aria-pressed="${p===pos}">${p} ${ROLE[p]} · ${num(P[p].games)}</button>`).join('')}</div>`;
+ const h=N.heroes[id],d=D.heroes[id],P=d.positions,b=P[pos],ab=k=>N.abilities[k]?.name??'Ability '+k,all=tabs(id);
+ let s=`<div class="top">${img('heroes',h.key)}<div><h2>${esc(h.name)}</h2><p>${games(d.games)} in the sample${pos?`, ${num(split(id,pos))} in this position`:''}</p></div></div>`;
+ if(all.length)s+=`<div class="tabs" role="group" aria-label="Position">${all.map(p=>`<button data-pos="${p}" class="${P[p]?'':'thin'}" aria-pressed="${p===pos}">${p} ${ROLE[p]} · ${num(split(id,p))}</button>`).join('')}</div>`;
+ if(!b)return s+`<section><h3>Not enough data yet</h3><p>A position needs at least ${R.min_decisions} games before this page recommends anything.${D.check?'':' There are also too few matches so far to judge any choice.'}${pos?` ${esc(h.name)} has ${num(split(id,pos))} as ${ROLE[pos]}.`:''}</p></section>`;
  const st=b.start;
  s+=`<section><h3>Starting items</h3>${st.status==='ok'?setRow(st.pick)+line(st,setName,icon(st.pick[0])).replace(/<b>.*?<\/b>/,'<b>This exact set</b>'):none('An exact set',st)}${b.start_items.length?`<p>How often each item is part of the start:</p>${usage(b.start_items,o=>pct(o.share)+(o.avg>1.2?` · ${o.avg}×`:''))}`:''}</section>`;
- s+=`<section><h3>Item order</h3><p>Each step only looks at games that already own the items above it. Open a step to compare the alternatives.</p>`;
- b.slots.forEach((r,i)=>{s+=r.status==='ok'?line(r,item,icon(r.pick),`Item ${i+1}, around ${Math.round(r.when.med)} min (${Math.round(r.when.q1)} to ${Math.round(r.when.q3)}) · `):none('Item '+(i+1),r)});
- if(!b.slots.length)s+=none('Big items',{n:b.games});
+ s+=`<section><h3>Item order</h3><p>Each step only looks at games that already own the items above it. Games that ended before the item was finished count by the parts already bought. The minutes come from finished items. Open a step to compare the alternatives.</p>`;
+ b.slots.forEach((r,i)=>{s+=r.status==='ok'?line(r,item,icon(r.pick),`Item ${i+1}, around ${Math.round(r.when.med)} min (${Math.round(r.when.q1)} to ${Math.round(r.when.q3)}) · `,unfinished(r)):none('Item '+(i+1),r)});
+ if(b.slots.at(-1)?.status!=='none')s+=`<p class="no">${b.slots.length?'Later items':'Big items'}: not enough data. Too few games share the same path.</p>`;
  s+=(b.boots.status==='ok'?line(b.boots,item,icon(b.boots.pick),'Boots · '):none('Boots',b.boots));
- if(b.early.length)s+=`<p style="margin-top:14px">Small items bought by minute 15:</p>${usage(b.early,o=>`${pct(o.share)} · ${Math.round(o.med)} min`)}`;
- if(b.other.length)s+=`<p style="margin-top:14px">Other big items, share of the ${num(b.other_n)} games that lasted 30 minutes. This is how often they are bought, not how good they are:</p>${usage(b.other,o=>`${pct(o.share)} · ${Math.round(o.med)} min`)}`;
+ if(b.early.length)s+=`<p style="margin-top:14px">Small items bought by minute 15:</p>${usage(b.early,o=>`${pct(o.share)} · ${Math.round(o.med)}&nbsp;min`)}`;
+ if(b.other.length)s+=`<p style="margin-top:14px">Other big items, share of the ${num(b.other_n)} games that lasted 30 minutes or more. This is how often they are bought, not how good they are:</p>${usage(b.other,o=>`${pct(o.share)} · ${Math.round(o.med)}&nbsp;min`)}`;
  s+='</section>';
- const sk=b.skills.steps;
+ const sk=b.skills.steps,first=b.skills.first;
  s+=`<section><h3>Ability order</h3>`;
- if(sk.length){const u=[...new Set(sk.map(x=>x.id))];s+=`<p>The most common next point given the points already spent, from ${num(b.skills.n)} games. ${sk.length<15?`Stops at point ${sk.length}, where too few games share the same path.`:''}</p><div class="skills"><table>${u.map(a=>`<tr><th scope="row">${esc(ab(a))}</th>${sk.map((x,i)=>`<td class="${x.id===a?'on':''}" title="${x.id===a?pct(x.share)+' of '+x.n+' games':''}">${i+1}</td>`).join('')}</tr>`).join('')}</table></div>`}
- s+=(b.max1.status==='ok'?line(b.max1,ab,'<span class="ico">'+img('abilities',N.abilities[b.max1.pick]?.key??'')+'</span>','Max first · '):none('Which ability to max first',b.max1))+'</section>';
- const tn=k=>h.talents.find(t=>t.id===k)?.name??k;
+ if(sk.length){const u=[...new Set(sk.map(x=>x.id))];s+=`<p>The most common next point given the points already spent, ${first==null?`from ${games(b.skills.n)}`:`among the ${games(b.skills.n)} that maxed ${esc(ab(first))} first`}. ${sk.length<15?`Stops at point ${sk.length}, where too few games share the same path.`:''}</p><div class="skills"><table>${u.map(a=>`<tr><th scope="row">${esc(ab(a))}</th>${sk.map((x,i)=>x.id===a?`<td class="on" title="${pct(x.share)} of ${games(x.n)}">${i+1}</td>`:'<td></td>').join('')}</tr>`).join('')}</table></div>`}
+ s+=(b.max1.status==='ok'?line(b.max1,ab,`<span class="ico">${N.abilities[b.max1.pick]?img('abilities',N.abilities[b.max1.pick].key):''}</span>`,'Max first · ','','maxed'):none('Which ability to max first',b.max1))+'</section>';
+ const tn=k=>h.talents.find(t=>t.id===k)?.name??'Talent '+k;
  s+=`<section><h3>Talents</h3>${[25,20,15,10].map((l,i)=>{const r=b.talents[3-i];return r.status==='ok'?line(r,tn,`<span class="ico" style="display:grid;place-items:center;font-size:18px">${l}</span>`):none('Level '+l,r)}).join('')}</section>`;
- s+=`<section><h3>Neutral items</h3><p>Each game offers 4 of the 12 artifacts per tier, so even a favourite rarely passes a third of games. Take the first one on the list that you are offered. Enchantments are a free choice.</p>${b.neutrals.map(n=>{const at={1:0,2:15,3:30,4:50}[n.tier];return `<div class="two"><div>${n.artifact.status==='ok'?line(n.artifact,item,icon(n.artifact.pick),`Tier ${n.tier}, from ${at} min · `)+(n.artifact.order.length>1?`<p class="no">If it is not offered: ${n.artifact.order.slice(1,6).map(k=>esc(item(k))).join(', then ')}.</p>`:''):none(`Tier ${n.tier} artifact`,n.artifact)}</div><div>${n.enchant.status==='ok'?line(n.enchant,item,icon(n.enchant.pick),`Tier ${n.tier} enchantment · `):none(`Tier ${n.tier} enchantment`,n.enchant)}</div></div>`}).join('')}</section>`;
+ s+=`<section><h3>Neutral items</h3><p>Each game offers 4 of the 12 artifacts per tier, so even a favourite rarely passes a third of games. Work down the list and take the first one you are offered. From tier 2 you can also keep your current artifact, and the list ends where players prefer that. Enchantments are a free choice.</p>${b.neutrals.map(n=>`<div class="two"><div>${artifact(n,{1:0,2:15,3:30,4:50}[n.tier])}</div><div>${n.enchant.status==='ok'?line(n.enchant,item,icon(n.enchant.pick),`Tier ${n.tier} enchantment · `):none(`Tier ${n.tier} enchantment`,n.enchant)}</div></div>`).join('')}</section>`;
  return s}
 
 let cur,pos;
-function list(){const q=$('find').value.trim().toLowerCase(),all=Object.keys(N.heroes).filter(i=>N.heroes[i].name.toLowerCase().includes(q)).sort((a,b)=>N.heroes[a].name.localeCompare(N.heroes[b].name));
- const ready=i=>Object.keys(D.heroes[i].positions).length,b=i=>`<button data-hero="${i}" class="${ready(i)?'':'thin'}" aria-current="${i===cur}">${img('heroes',N.heroes[i].key)||''}<span style="grid-column:2">${esc(N.heroes[i].name)}</span><small>${num(D.heroes[i].games)}</small></button>`;
- const r=all.filter(ready),t=all.filter(i=>!ready(i));
- $('heroes').innerHTML=(r.length?`<p>With builds, and games in the sample</p>${r.map(b).join('')}`:'')+(t.length?`<p>Not enough data yet</p>${t.map(b).join('')}`:'')||'<p>No hero by that name.</p>'}
-function show(id,p,push=true){cur=id;const P=D.heroes[id].positions,ks=Object.keys(P).sort((a,b)=>P[b].games-P[a].games);pos=P[p]?String(p):ks[0];$('build').innerHTML=build(id,pos);list();if(push)history.replaceState(null,'','#'+N.heroes[id].key.replaceAll('_','-')+(pos?'-'+pos:''))}
-function route(){const m=location.hash.slice(1).match(/^(.*?)(?:-([1-5]))?$/),k=m?.[1].replaceAll('-','_'),id=Object.keys(N.heroes).find(i=>N.heroes[i].key===k);
- const best=Object.keys(N.heroes).sort((a,b)=>Object.keys(D.heroes[b].positions).length-Object.keys(D.heroes[a].positions).length||D.heroes[b].games-D.heroes[a].games)[0];show(id??best,m?.[2],false)}
+function list(){const q=$('find').value.trim().toLowerCase(),all=HEROES.filter(i=>N.heroes[i].name.toLowerCase().includes(q)).sort((a,b)=>N.heroes[a].name.localeCompare(N.heroes[b].name));
+ $('heroes').innerHTML=['With builds, and games in the sample','Some answers, but no big items yet','Not enough data yet'].map((t,g)=>{const l=all.filter(i=>group(i)===g);
+  return l.length?`<p>${t}</p>`+l.map(i=>`<button data-hero="${i}" class="${g===2?'thin':''}" aria-current="${i===cur}">${img('heroes',N.heroes[i].key)}<span style="grid-column:2">${esc(N.heroes[i].name)}</span><small>${num(D.heroes[i].games)}</small></button>`).join(''):''}).join('')||'<p>No hero by that name.</p>'}
+// Shows a hero. Without a position, or with one that has no tab, it opens the most played one. True if anything changed.
+function show(id,p){const all=tabs(id),was=cur+'-'+pos,held=$('build').contains(document.activeElement);
+ cur=id;pos=all.includes(p)?p:all.sort((a,b)=>!!D.heroes[id].positions[b]-!!D.heroes[id].positions[a]||split(id,b)-split(id,a))[0];
+ $('build').innerHTML=build(id,pos);$('note').textContent='';
+ document.querySelectorAll('[data-hero]').forEach(b=>b.setAttribute('aria-current',b.dataset.hero===cur));
+ if(held)$('build').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+ return was!==cur+'-'+pos}
+const address=how=>{try{history[how](null,'','#'+N.heroes[cur].key.replaceAll('_','-')+(pos?'-'+pos:''))}catch{}}; // refused inside some frames
+// Links may use the game's own name or the display name: #antimage-1, #anti-mage-1, #wraith-king
+function route(){let raw=location.hash.slice(1);try{raw=decodeURIComponent(raw)}catch{}
+ const [,who,p]=raw.match(/^([^]*?)(?:-(\d+))?$/),flat=s=>s.toLowerCase().replace(/[^a-z]/g,''),id=who?HEROES.find(i=>[N.heroes[i].key,N.heroes[i].name].some(n=>flat(n)===flat(who))):null;
+ show(id??[...HEROES].sort((a,b)=>group(a)-group(b)||tabs(b).length-tabs(a).length||D.heroes[b].games-D.heroes[a].games)[0],id?p:undefined);
+ if(!raw||id&&(!p||p===pos))return;
+ const name=N.heroes[cur].name,n=split(cur,p),now=pos?` This is ${ROLE[pos]} instead.`:'';
+ $('note').textContent=!id?`The link asks for a hero called “${who}”, which does not exist. This is ${name} instead.`:!ROLE[p]?`The link asks for position ${p}, which does not exist.${now}`:
+  !D.heroes[cur].split&&D.heroes[cur].games?`There are too few matches so far to split ${name} by position.`:
+  n?`${name} was played as ${ROLE[p]} in ${num(n)} of ${games(D.heroes[cur].games)}, too few to show.${now}`:`The sample has no games of ${name} as ${ROLE[p]}.${now}`;
+ address('replaceState')}
 $('find').addEventListener('input',list);
-$('heroes').addEventListener('click',e=>{const b=e.target.closest('[data-hero]');if(b){show(b.dataset.hero);if(innerWidth<900)$('build').scrollIntoView()}});
-$('build').addEventListener('click',e=>{const b=e.target.closest('[data-pos]');if(b)show(cur,b.dataset.pos)});
-addEventListener('hashchange',route);
+$('heroes').addEventListener('click',e=>{const b=e.target.closest('[data-hero]');if(b){if(show(b.dataset.hero))address('pushState');if(innerWidth<900)$('build').scrollIntoView()}});
+$('build').addEventListener('click',e=>{const b=e.target.closest('[data-pos]');if(b&&show(cur,b.dataset.pos))address('pushState')});
+addEventListener('popstate',route); // also fires when the address is edited by hand
 
-const E=D.estimate,ready=Object.values(D.heroes).filter(h=>Object.keys(h.positions).length).length,T=D.tally??{};
-$('lead').textContent=D.matches?`Best-supported builds in patch ${D.patch}, from ${num(D.matches)} ranked All Pick matches with an average rank of Divine 5 or Immortal, ${date(D.first)} to ${date(D.to)}. ${ready} of ${Object.keys(D.heroes).length} heroes have builds so far.`:'No matches have been pulled yet. Run the command in the README.';
-const C=D.check,H=[];
-const lost=Object.entries(D.dropped).filter(([k])=>k!=='ok'&&k!=='listed'),dropped=lost.length?`<li>${num(lost.reduce((a,[,n])=>a+n,0))} of the ${num(E.tried)} matches fetched could not be used: ${lost.sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${esc(k)} ${num(n)}`).join(', ')}.</li>`:'';
-H.push(`<div><h3>What the numbers mean</h3><p>Raw win rate flatters items bought when already ahead or late in long games. Here each choice is judged from the moment it opens: first the chance of winning from gold lead, XP lead, own farm, draft and minute, then how much more often the buyers won than that. Small samples are pulled towards "no difference".</p><p>The number beside each option is that gain in points of win rate against the other options, with a range that holds the true value 90% of the time if the model is right. The recommendation is the most common pick unless another option is better with 90% probability.</p></div>`);
-H.push(`<div><h3>Confidence</h3><ul><li><b>High</b>: better than every alternative that has ${D.rules.min_picks}+ games, each with 95% probability.</li><li><b>Medium</b>: the same at 90%, or a common pick that is unlikely to be clearly worse than any alternative.</li><li><b>Low</b>: the data cannot separate the options. Read it as "this is what players do".</li><li><b>Not enough data</b>: under ${D.rules.min_decisions} games at that decision, or under ${D.rules.min_picks} with the pick.</li></ul>${D.tally?`<p>Of all verdicts here: ${T.high??0} high, ${T.medium??0} medium, ${T.low??0} low, ${T.none??0} not enough data.</p>`:''}</div>`);
-if(C)H.push(`<div><h3>Three checks on the method</h3><p>When the model says a team wins X% of the time, does it? Tested on matches it never saw:</p><div style="overflow-x:auto"><table><tr><th>Predicted</th>${C.bins.map(b=>`<td>${pct(b.predicted)}</td>`).join('')}</tr><tr><th>Actual</th>${C.bins.map(b=>`<td>${pct(b.actual)}</td>`).join('')}</tr></table></div><p>With the picks shuffled at random among the same games, so that no real edge exists, the method still called ${(100*D.placebo.high/D.placebo.decisions).toFixed(1)}% of decisions high confidence and overruled the common pick in ${(100*D.placebo.switched/D.placebo.decisions).toFixed(1)}% (${num(D.placebo.decisions)} shuffled decisions). That is its false alarm rate.</p>${D.replicate.n?`<p>The option that looked best in one half of the matches was tested in the other half, over ${num(D.replicate.n)} cases. The method promised ${pts(D.replicate.promised)} points of win rate on average; the other half showed ${pts(D.replicate.seen)}, give or take ${(164*D.replicate.se).toFixed(1)}.</p>`:''}</div>`);
+const T=D.tally,C=D.check,B=D.placebo,L=D.replicate,V=D.views,H=[];
+$('lead').textContent=D.matches?`Best-supported builds in patch ${D.patch}, from ${num(D.matches)} ranked All Pick matches with an average rank of Divine 5 or Immortal, ${date(D.first)} to ${date(D.to)}. ${E.days_listed} of ${E.days_total} days sampled so far. ${HEROES.filter(i=>!group(i)).length} of ${HEROES.length} heroes have builds.`:'No matches have been pulled yet. Run the command in the README.';
+if(D.matches&&!E.focus_done&&D.focus.length){$('focus').hidden=false;$('focus').textContent=`Games are picked for these focus heroes first: ${new Intl.ListFormat('en-GB').format(D.focus.map(i=>N.heroes[i].name))}. Until they are done, every other hero’s games include at least one of them.`}
+const lost=Object.entries(D.dropped).filter(([k])=>k!=='ok'&&k!=='listed'),dropped=lost.length?`<li>${num(sum(lost.map(x=>x[1])))} of the ${num(E.tried)} matches fetched could not be used: ${lost.sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${esc(k)} ${num(n)}`).join(', ')}.</li>`:'';
+H.push(`<div><h3>What the numbers mean</h3><p>Raw win rate flatters items bought when already ahead or late in long games. Here each choice is judged from the moment it opens: first the chance of winning from gold lead, XP lead, own farm, draft and minute, then how much more often the buyers won than that. Small samples are pulled towards “no difference”.</p><p>Items, boots and the first ability to max are scored twice: from when the choice opens, and from when the item is finished or the ability maxed. The first score can be fooled when players change plans because of how the game goes. The second ignores the cost of saving up. So another option only replaces the common pick if both scores agree.</p><p>The number beside each option is its gain in points of win rate against the other options. For choices scored twice it is the average of the two. The range beside it holds the true value 90% of the time if the model is right, and it covers both scores.</p><p>The recommendation is the most common pick unless another option is better with 90% probability.</p></div>`);
+H.push(`<div><h3>Confidence</h3><ul><li>${pips('high','3 of 3 dots')}<b>High</b>: better than every alternative that has ${R.min_picks}+ games, each with 95% probability.</li><li>${pips('medium','2 of 3 dots')}<b>Medium</b>: the same at 90%, or a pick that is unlikely to be much worse than any alternative.</li><li>${pips('low','1 of 3 dots')}<b>Low</b>: the data cannot separate the options. If the pick is also the most common one, read it as “this is what most players do”.</li><li><b>Not enough data</b>: under ${R.min_decisions} games with that choice, no option with ${R.min_picks} games, or a pick from under ${R.min_players} players.</li></ul>${T?`<p>Of all verdicts here: ${T.high??0} high, ${T.medium??0} medium, ${T.low??0} low, ${T.none??0} not enough data.</p>`:''}</div>`);
+if(C){const share=n=>(100*n/B.decisions).toFixed(1)+'%',luck=[B.decisions&&'shuffle',L.n&&'half-and-half check'].filter(Boolean),two=luck.length>1;
+ H.push(`<div><h3>Checks on the method</h3>${C.bins.length?`<p>When the model says a team wins X% of the time, does it? Tested on matches it never saw:</p><div style="overflow-x:auto"><table><tr><th>Predicted</th>${C.bins.map(b=>`<td>${pct(b.predicted)}</td>`).join('')}</tr><tr><th>Actual</th>${C.bins.map(b=>`<td>${pct(b.actual)}</td>`).join('')}</tr></table></div>`:''}${
+ B.decisions?`<p>With the picks shuffled at random among the same games, no real edge exists. The method still called ${share(B.high)} of decisions high confidence and overruled the common pick in ${share(B.switched)} (${num(B.decisions)} shuffled decisions). These are the false alarms from luck alone.</p>`:'<p>There are no recommendations to test yet.</p>'}${
+ L.n?`<p>The option that looked best in one half of the matches was tested in the other half, over ${num(L.n)} cases. The method promised ${pts(L.promised)} points of win rate on average; the other half showed ${pts(L.seen)}, give or take ${(164*L.se).toFixed(1)}.</p>`:''}${
+ luck.length?`<p>The ${luck.join(' and the ')} only ${two?'measure luck. They':'measures luck. It'} cannot see why a player chose an item. If players buy an item because they are already winning in a way the model misses, ${two?'both checks still look':'this check still looks'} fine.</p>`:''}${
+ V.decisions?`<p>Comparing the two scores can show some of that. ${V.opening?`In ${num(V.opening)} of ${num(V.decisions)} choices about items, boots and the first ability to max, scoring from the opening alone would have overruled the common pick. ${V.opening===1?V.both?'It survived':'It did not survive':(V.both===V.opening?'All':V.both?'Only '+num(V.both):'None')+' of them survived'} scoring at the finish.`:`In the ${num(V.decisions)} choices about items, boots and the first ability to max, scoring from the opening alone would never have overruled the common pick.`}</p>`:''}</div>`)}
 H.push(`<div><h3>What it cannot tell you</h3><ul><li>These are patterns in played games, not experiments. Players buy items in answer to enemy heroes, and the model only partly sees that.</li><li>Games with anyone above about 8,500 MMR are hidden from every public API.</li>${dropped}<li>Positions are OpenDota's estimate from early farm and lane.</li></ul></div>`);
-if(E?.calls)H.push(`<div><h3>Time to full coverage</h3><p>${E.done} of ${E.heroes} heroes have the target of ${num(D.target)} games. The rest need about ${num(E.matches_needed)} more matches, or ${num(E.calls)} calls: ${E.days_free<1.5?'about a day':Math.ceil(E.days_free)+' days'} on the free tier, or ${E.hours_key<1?'under an hour':Math.ceil(E.hours_key)+' hours'} with a paid key (about $${Math.max(1,Math.ceil(E.usd))}).</p></div>`);
+if(E.calls)H.push(`<div><h3>Time to full coverage</h3><p>${E.done} of ${E.heroes} heroes have the target of ${num(D.target)} games. The rest need about ${num(E.matches_needed)} more matches, or ${num(E.calls)} calls: ${E.days_free<1.5?'about a day':Math.ceil(E.days_free)+' days'} on the free tier, or ${E.hours_key<1?'under an hour':Math.ceil(E.hours_key)+' hours'} with a paid key (about $${Math.max(1,Math.ceil(E.usd))}).</p></div>`);
 H.push(`<div><h3>Source</h3><p>Match data: <a href="https://www.opendota.com">OpenDota</a>. Item and hero names: the dotaconstants package. Dota 2 is a trademark of Valve; this is a fan project.</p></div>`);
 $('how').innerHTML=H.join('');
-route();
+list();route();
 }</script></body></html>

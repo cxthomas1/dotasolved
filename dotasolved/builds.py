@@ -319,8 +319,10 @@ class Engine:
             return none
         real = [i for i, l in enumerate(f.labels) if l not in (OTHER, KEEP)]
         total = int(f.n.sum())
-        if not real or total < config.MIN_DECISIONS:
+        if total < config.MIN_DECISIONS:
             return none
+        if not real:
+            return none | {"limit": "picks"}
         common = max(real, key=lambda i: f.n[i])
         if f.n[common] < config.MIN_PICKS:
             return none | {"limit": "picks"}

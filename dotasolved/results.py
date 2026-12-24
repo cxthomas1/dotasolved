@@ -21,7 +21,8 @@ def slim(rec: dict) -> dict:
     """Round, and turn sets of starting items into lists."""
     out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items() if k != "options"}
     if "options" in rec:
-        out["options"] = [{k: (round(float(v), 4) if isinstance(v, float) else v) for k, v in o.items()} for o in rec["options"][:8]]
+        out["options"] = [{k: (round(float(v), 4) if isinstance(v, float) else v) for k, v in o.items()} for n, o in enumerate(rec["options"])
+                          if n < 8 or o["id"] in (rec["pick"], rec["common"], KEEP)]
     return out
 
 
