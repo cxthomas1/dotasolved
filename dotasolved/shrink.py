@@ -83,11 +83,14 @@ class Fit:
         return float(sum(wi * (1 - phi((x - m) / s)) for wi, m, s in zip(w, ms, ss)))
 
     def interval(self, a, level) -> tuple[float, float]:
+        _, _, ms, ss, w = self.linear(a)
+        parts = [(float(wi), float(m), float(s)) for wi, m, s in zip(w, ms, ss)]
+
         def q(target):
             lo, hi = -1.0, 1.0
-            for _ in range(40):
+            while hi - lo > 1e-5:
                 mid = (lo + hi) / 2
-                if 1 - self.prob_above(a, mid) < target:
+                if sum(wi * phi((mid - m) / s) for wi, m, s in parts) < target:
                     lo = mid
                 else:
                     hi = mid

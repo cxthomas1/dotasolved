@@ -154,12 +154,19 @@ class Baseline:
 
     def predict(self, g: Game, i: int, sec: float) -> float:
         """Win chance of player i's team at `sec`, using only what was known by then."""
-        k, s = g.at(sec), g.side[i]
-        t = max(sec, 0) / 60
-        gold, xp, own = (s * g.g[k], s * g.x[k], self._own(g, i, k)) if k >= 0 and sec > 0 else (0.0, 0.0, 0.0)
-        f = features(np.array([t]), *(np.array([v]) for v in (gold, xp, own, s * self.draft[g.id], s)))
-        a, b = self.offset.get((g.rec["players"][i]["h"], int(g.pos[i])), (0.0, 0.0))
-        return float(expit(f[0] @ self.beta[g.id % FOLDS] + a + b * (t - 20) / 10))
+        return float(self.predict_many([(g, i, sec)])[0])
+
+    def predict_many(self, asks: list[tuple[Game, int, float]]) -> np.ndarray:
+        state = np.zeros((len(asks), 8))  # minute, gold, xp, own, draft, side, level, drift
+        for row, (g, i, sec) in zip(state, asks):
+            k, s = g.at(sec), g.side[i]
+            if k >= 0 and sec > 0:
+                row[1:4] = s * g.g[k], s * g.x[k], self._own(g, i, k)
+            row[0], row[4], row[5] = max(sec, 0) / 60, s * self.draft[g.id], s
+            row[6:] = self.offset.get((g.rec["players"][i]["h"], int(g.pos[i])), (0.0, 0.0))
+        t = state[:, 0]
+        beta = np.array(self.beta)[[g.id % FOLDS for g, _, _ in asks]]
+        return expit((features(t, *state[:, 1:6].T) * beta).sum(1) + state[:, 6] + state[:, 7] * (t - 20) / 10)
 
 
 def calibration(p, y, minute) -> dict:

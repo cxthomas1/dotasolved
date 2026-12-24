@@ -94,7 +94,7 @@ class Engine:
             return None
         count = Counter(o for _, o, _ in picks)
         label = [o if count[o] >= config.MIN_OPTION else OTHER for _, o, _ in picks]
-        chance = np.array([self.base.predict(r.g, r.i, t) for r, _, t in picks])
+        chance = self.base.predict_many([(r.g, r.i, t) for r, _, t in picks])
         win = np.array([r.win for r, _, _ in picks])
         return Decision(key, family, label, win - chance, chance, [r.who for r, _, _ in picks], frozenset([OTHER]))
 
