@@ -1,0 +1,158 @@
+"""Collect the verdicts into plain data for the page, plus the checks shown beside them."""
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+
+from . import config
+from .builds import OTHER, TIER_FROM, Engine
+from .constants import BOOTS, item_class, load
+from .shrink import Decision, fit_family
+
+
+def minutes(ts) -> dict:
+    q = np.percentile(np.array(ts) / 60, [25, 50, 75])
+    return {"q1": round(float(q[0]), 1), "med": round(float(q[1]), 1), "q3": round(float(q[2]), 1)}
+
+
+def slim(rec: dict) -> dict:
+    """Round, and turn sets of starting items into lists."""
+    out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items() if k != "options"}
+    if "options" in rec:
+        out["options"] = [{k: (round(float(v), 4) if isinstance(v, float) else v) for k, v in o.items()} for o in rec["options"][:8]]
+    return out
+
+
+def inclusion(rows, wanted, before, floor=0.15):
+    """How often each item is bought by a given minute, among games that lasted that long."""
+    rows = [r for r in rows if r.g.dur >= before]
+    got = {}
+    for r in rows:
+        first = {}
+        for t, k in r.buys:
+            if t <= before and wanted(k) and k not in first:
+                first[k] = t
+        for k, t in first.items():
+            got.setdefault(k, []).append(t)
+    n = max(len(rows), 1)
+    return [{"id": k, "n": len(ts), "share": round(len(ts) / n, 3), **minutes(ts)}
+            for k, ts in sorted(got.items(), key=lambda x: -len(x[1])) if len(ts) / n >= floor and len(ts) >= config.MIN_OPTION]
+
+
+def skill_order(rows, hero: int, first_max) -> dict:
+    """The most common next point given the points already spent, so every step is a real, playable state."""
+    tal = {t["id"] for t in load()["heroes"][str(hero)]["talents"]} | {730}
+    seqs = [[s for s in r.p["skills"] if s not in tal] for r in rows]
+    if first_max is not None:
+        def top(s):
+            c = Counter(s[:8]).most_common()
+            return c[0][0] if len(s) >= 8 and (len(c) < 2 or c[0][1] > c[1][1]) else None
+        seqs = [s for s in seqs if top(s) == first_max]
+    path, steps = Counter(), []
+    for k in range(18):
+        nxt = Counter(s[k] for s in seqs if len(s) > k and Counter(s[:k]) == path)
+        n = sum(nxt.values())
+        if n < config.MIN_OPTION * 2:
+            break
+        a, m = nxt.most_common(1)[0]
+        steps.append({"id": a, "n": n, "share": round(m / n, 3)})
+        path[a] += 1
+    return {"steps": steps, "n": len(seqs)}
+
+
+def hero_position(e: Engine, key, path) -> dict:
+    h, pos = key
+    rows = e.rows[key]
+    cls = item_class()
+    slots = []
+    for info, rec in e.slot_info[key]:
+        s = slim(rec) | {k: info[k] for k in ("reached", "finished", "guessed")}
+        if rec["status"] == "ok":
+            s["when"] = minutes([t for _, o, t in info["picks"] if o == rec["pick"]])
+        slots.append(s)
+    core = {p for p in path if p}
+    late = [r for r in rows if r.g.dur >= 1800]
+    other = inclusion(late, lambda k: cls.get(k) == "major" and k not in core, 10_000, floor=0.08)[:10]
+    m1 = e.recommend(("max1", h, pos))
+    return {
+        "games": len(rows), "wins": int(sum(r.win for r in rows)), "players": len({r.who for r in rows}),
+        "start": slim(e.recommend(("start", h, pos))),
+        "start_items": start_inclusion(e, rows),
+        "early": inclusion(rows, lambda k: cls.get(k) == "early" and k not in BOOTS, 900),
+        "boots": slim(e.recommend(("boots", h, pos))),
+        "slots": slots, "other": other, "other_n": len(late),
+        "max1": slim(m1), "skills": skill_order(rows, h, m1.get("pick") if m1["status"] == "ok" else None),
+        "talents": [slim(e.recommend(("talent", h, pos, t))) for t in (1, 2, 3, 4)],
+        "neutrals": [{"tier": t, "artifact": slim(e.recommend(("artifact", h, pos, t))),
+                      "enchant": slim(e.recommend(("enchant", h, pos, t)))} for t in TIER_FROM],
+    }
+
+
+def start_inclusion(e: Engine, rows) -> list[dict]:
+    c, copies = Counter(), Counter()
+    for r in rows:
+        s = Counter(e.start_items(r))
+        c.update(s.keys()); copies.update(s)
+    n = max(len(rows), 1)
+    return [{"id": k, "share": round(v / n, 3), "avg": round(copies[k] / v, 1), "n": v} for k, v in c.most_common(9) if v / n >= 0.15]
+
+
+def placebo(e: Engine, seed=7) -> dict:
+    """Shuffle who picked what inside every decision and rerun. Real edges vanish, so whatever is
+    still called high confidence is the method's false alarm rate."""
+    rng = np.random.default_rng(seed)
+    out = {"decisions": 0, "high": 0, "switched": 0}
+    for fam, ds in e.decisions.items():
+        if fam.startswith("item_done") or not ds:
+            continue
+        fake = [Decision(d.key, fam, [d.label[i] for i in rng.permutation(len(d.label))], d.resid, d.chance, d.player,
+                         d.pooled, dict(d.prior)) for d in ds]
+        keep = {d.key: e.fits[d.key] for d in ds if d.key in e.fits}
+        fits, _ = fit_family(fake)
+        for d, f in zip(ds, fits):
+            e.fits[d.key] = f
+        for d in ds:
+            r = e.recommend(d.key)
+            if r["status"] == "ok":
+                out["decisions"] += 1; out["high"] += r["grade"] == "high"; out["switched"] += r["switched"]
+        e.fits.update(keep)
+    return out
+
+
+def tally(heroes: dict) -> dict:
+    c = Counter()
+    for h in heroes.values():
+        for p in h["positions"].values():
+            recs = [p["start"], p["boots"], p["max1"], *p["slots"], *p["talents"]]
+            recs += [x for n in p["neutrals"] for x in (n["artifact"], n["enchant"])]
+            for r in recs:
+                c[r["grade"] if r["status"] == "ok" else "none"] += 1
+                c["switched"] += bool(r.get("switched"))
+    return dict(c)
+
+
+def collect(store, crawler) -> dict:
+    c = load()
+    records = list(store.records())
+    est = crawler.estimate()
+    per = Counter(p["h"] for r in records for p in r["players"])
+    heroes = {str(h): {"games": per[int(h)], "positions": {}} for h in c["heroes"]}
+    out = {"patch": config.PATCH, "from": config.PATCH_START, "to": max((r["start"] for r in records), default=None),
+           "first": min((r["start"] for r in records), default=None), "matches": len(records), "heroes": heroes,
+           "estimate": est, "dropped": store.counts(), "target": config.TARGET_GAMES,
+           "rules": {"min_decisions": config.MIN_DECISIONS, "min_picks": config.MIN_PICKS, "min_rank": config.MIN_RANK,
+                     "position_share": config.POSITION_SHARE}}
+    if len(records) >= 200:  # the win-chance model needs this much before any verdict means something
+        e = Engine(records)
+        paths = e.run()
+        for (h, pos), path in paths.items():
+            heroes[str(h)]["positions"][str(pos)] = hero_position(e, (h, pos), path)
+        for (h, pos), rows in e.rows.items():
+            heroes[str(h)].setdefault("split", {})[str(pos)] = len(rows)
+        out["check"] = e.base.check
+        out["placebo"] = placebo(e)
+        out["tally"] = tally(heroes)
+        out["players"] = len({r.who for rs in e.rows.values() for r in rs})
+        out["tiers"] = e.tier_of
+    return out

@@ -1,0 +1,48 @@
+"""Settings. Every threshold the method uses is here, so the page and the docs can quote it."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("DOTASOLVED_DATA", ROOT / "data"))
+SITE = ROOT / "site"
+
+# --- match filter -----------------------------------------------------------
+# FIXED BY THE OWNER: ask before changing the data source, the rank floor or ranked-only.
+PATCH = "7.42a"
+PATCH_START = 1795564800  # 2026-11-25 00:00 UTC. 7.42a went live on 24 Nov at 23:39 UTC
+LOBBY_RANKED = 7        # ranked matchmaking only
+MODE_ALL_DRAFT = 22     # ranked All Pick; turbo (23) and everything else is dropped
+MIN_RANK = 75           # average rank of the match. OpenDota's average tops out at 75: ten Immortals (80)
+                        # and ten Divine 5 (75) both give 75, so this is "Divine 5 / Immortal lobbies"
+MIN_RANKED_PLAYERS = 2  # players whose rank OpenDota knows, so the average is not one person
+MIN_DURATION = 600      # seconds; shorter games are remakes and early abandons
+
+# --- what counts as an answer -----------------------------------------------
+POSITION_SHARE = 0.10   # a position is "commonly played" from this share of the hero's games
+MIN_DECISIONS = 100     # games that reached the decision; below this: not enough data
+MIN_PICKS = 30          # games with the recommended option; below this: not enough data
+MIN_OPTION = 15         # options seen fewer times are pooled into "other"
+SWITCH_PROB = 0.90      # needed to recommend something other than the most common pick
+CRED = 0.90             # width of the credible intervals shown
+TARGET_GAMES = 500      # matches wanted per hero
+
+# --- crawl order ------------------------------------------------------------
+# Finished first; every other hero follows. One hero per position, all popular at high rank.
+FOCUS = ["Juggernaut", "Puck", "Centaur Warrunner", "Tusk", "Crystal Maiden"]
+
+# --- OpenDota ---------------------------------------------------------------
+OPENDOTA = "https://api.opendota.com/api"
+FREE = (55, 2950)       # per minute, per UTC day. The published limits are 60 and 3,000
+KEYED = (280, None)     # with a key: 300 a minute in the source, no daily cap, $0.01 per 100 calls
+
+
+def load_env(path: Path = ROOT / ".env") -> None:
+    """Minimal .env reader. Real environment variables win."""
+    if path.exists():
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip("'\""))
