@@ -7,7 +7,7 @@ import time
 import requests
 
 from .cache import Cache
-from .limiter import Limiter, next_utc_midnight
+from .limiter import Limiter
 
 
 class ApiError(RuntimeError):
@@ -37,20 +37,23 @@ class Client:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         last = "no response"
         for attempt in range(self.retries):
-            self.limiter.acquire(cost)
+            ticket = self.limiter.acquire(cost)
+            # The server allows few SQL queries at a time, and each try costs ten calls: wait longer.
+            pause = min(60, (10 if cost > 1 else 1) * 2 ** attempt) + random.random()
             try:
                 r = self.http.get(url, headers=headers, timeout=60)
             except requests.RequestException as e:
                 last = type(e).__name__
-                self.sleep(min(60, 2 ** attempt) + random.random())
+                self.limiter.refund(ticket)
+                self.sleep(pause)
                 continue
-            left = r.headers.get("X-Rate-Limit-Remaining-Day")
-            if left is not None and left.lstrip("-").isdigit():
-                self.limiter.report(max(int(left), 0))
+            left = r.headers.get("X-Rate-Limit-Remaining-Day", "")
+            if left.lstrip("-").isdigit():
+                self.limiter.report(max(int(left), 0), ticket)
+            elif r.status_code not in (200, 404, 429):
+                self.limiter.refund(ticket)  # answered by a proxy in between, so the server never counted it
             if r.status_code == 429:
-                now = time.time()
-                daily = "daily" in r.text.lower()
-                self.limiter.block(next_utc_midnight(now) if daily else (int(now) // 60 + 1) * 60 + 1)
+                self.limiter.refused(daily="daily" in r.text.lower())
                 last = "429"
                 continue  # acquire() now waits, or raises DailyQuotaExhausted
             if r.status_code == 404:
@@ -59,11 +62,16 @@ class Client:
                 return None
             if r.status_code >= 500:
                 last = f"HTTP {r.status_code}"
-                self.sleep(min(60, 2 ** attempt * 2) + random.random())
+                self.sleep(pause)
                 continue
             if r.status_code != 200:
                 raise ApiError(r.status_code, self.base + path, r.text[:200])
-            body = r.json()
+            try:
+                body = r.json()
+            except ValueError:
+                last = "unreadable JSON"
+                self.sleep(pause)
+                continue
             self.cache.put(url, 200, body)
             self.fetched += 1
             return body

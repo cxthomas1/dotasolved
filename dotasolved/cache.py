@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import time
+import zlib
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -35,7 +36,7 @@ class Cache:
                 return json.load(f)
         except FileNotFoundError:
             return None
-        except (EOFError, OSError, json.JSONDecodeError):
+        except (EOFError, OSError, ValueError, zlib.error):
             return None  # damaged entry: fetch it again
 
     def has(self, url: str) -> bool:

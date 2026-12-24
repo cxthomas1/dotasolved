@@ -6,7 +6,7 @@ import pytest
 
 from dotasolved.cache import Cache, canonical
 from dotasolved.client import ApiError, Client
-from dotasolved.limiter import DailyQuotaExhausted, Limiter, Limits, next_utc_midnight
+from dotasolved.limiter import DailyQuotaExhausted, Limiter, Limits, next_utc_midnight, MARGIN
 
 
 class Clock:
@@ -50,15 +50,16 @@ def test_daily_quota_stops_and_resets(tmp_path):
         lim.acquire()
     with pytest.raises(DailyQuotaExhausted) as e:
         lim.acquire()
-    assert e.value.resets_at == next_utc_midnight(c.t)
+    assert e.value.resets_at == next_utc_midnight(c.t) + MARGIN
     c.t = e.value.resets_at + 1
     lim.acquire()
 
 
 def test_server_count_wins_when_lower(tmp_path):
     lim, _ = limiter(tmp_path, per_minute=100, per_day=1000)
-    lim.report(1)
-    lim.report(50)  # a stale, higher answer from a slower worker must not raise it
+    ticket = lim.acquire()
+    lim.report(1, ticket)
+    lim.report(50, ticket)  # a stale, higher answer from a slower worker must not raise it
     lim.acquire()
     with pytest.raises(DailyQuotaExhausted):
         lim.acquire()
@@ -100,8 +101,9 @@ class Session:
         return self.replies.pop(0)
 
 
-def client(tmp_path, *replies, key=None):
-    lim = Limiter(tmp_path / "l.sqlite", "x", Limits(1000, 1000))
+def client(tmp_path, *replies, key=None, clock=None):
+    clock = clock or Clock()
+    lim = Limiter(tmp_path / "l.sqlite", "x", Limits(1000, 1000), clock=clock, sleep=clock.sleep)
     s = Session(*replies)
     return Client("https://h/api", Cache(tmp_path / "c"), lim, api_key=key, session=s, sleep=lambda s: None), s
 
@@ -132,10 +134,43 @@ def test_daily_429_stops_every_worker(tmp_path):
     with pytest.raises(DailyQuotaExhausted):
         c.get("/m/1")
     c2, s2 = client(tmp_path, Resp(200, 1))
-    if next_utc_midnight(time.time()) - time.time() > 121:
-        with pytest.raises(DailyQuotaExhausted):
-            c2.get("/m/2")
-        assert not s2.calls
+    with pytest.raises(DailyQuotaExhausted):
+        c2.get("/m/2")
+    assert not s2.calls
+
+
+def test_yesterdays_refusal_does_not_lock_the_new_day(tmp_path):
+    clock = Clock(); clock.t = next_utc_midnight(clock.t) + 1  # the server is still on the old day
+    late = Resp(429, {"error": "daily api limit exceeded"}, {"X-Rate-Limit-Remaining-Day": "0"})
+    c, s = client(tmp_path, late, Resp(200, 1, {"X-Rate-Limit-Remaining-Day": "2999"}), clock=clock)
+    assert c.get("/m/1") == 1 and len(s.calls) == 2
+    assert c.limiter.left_today() == 998  # both calls, and nothing else, are charged to the new day
+
+
+def test_an_answer_to_yesterdays_call_is_not_todays_count(tmp_path):
+    lim, c = limiter(tmp_path, per_minute=100, per_day=1000)
+    c.t = next_utc_midnight(c.t) - 1
+    ticket = lim.acquire()
+    c.t += 2
+    lim.report(5, ticket)
+    assert lim.left_today() == 1000
+
+
+def test_calls_the_server_never_saw_are_given_back(tmp_path):
+    seen = {"X-Rate-Limit-Remaining-Day": "900"}
+    c, _ = client(tmp_path, Resp(502), Resp(503), Resp(200, 1))
+    c.get("/m/1")
+    assert c.limiter.used_today() == 1
+    c, _ = client(tmp_path, Resp(500, None, seen), Resp(200, 1, seen))
+    c.get("/m/2")
+    assert c.limiter.used_today() == 3  # this 500 came from the server itself, which counts it
+
+
+def test_broken_json_is_retried(tmp_path):
+    bad = Resp(200)
+    bad.json = lambda: json.loads("{")
+    c, _ = client(tmp_path, bad, Resp(200, {"a": 1}))
+    assert c.get("/m/1") == {"a": 1}
 
 
 def test_key_is_sent_in_header_and_never_stored(tmp_path):

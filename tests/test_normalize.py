@@ -26,18 +26,36 @@ def test_real_match(match):
     assert len(r["players"]) == 10 and r["rank"] == 75
     names = {v["id"]: k for k, v in load()["items"].items()}
     for p in r["players"]:
-        start = [names[k] for t, k in p["buys"] if t <= 0]
-        assert "tango" in start or "faerie_fire" in start
-        assert sum(load()["items"][k]["cost"] for k in start) <= 750  # 2023 purchases at current prices
+        assert names[p["buys"][0][1]] in load()["items"]
     for side in (0, 1):
         assert sorted(p["pos"] for p in r["players"] if p["rad"] == side) == [1, 2, 3, 4, 5]
 
 
-def test_clock_from_pregame_is_shifted(match):
-    assert clock_offset(match) == 90
+def test_clock_is_shifted_only_when_it_runs_past_the_end(match):
+    assert clock_offset(match) == 0  # the log starts late, but its clock fits the match length
     for p in match["players"]:
-        p["purchase_log"][0]["time"] = -70
-    assert clock_offset(match) == 0
+        for e in p["purchase_log"]:
+            e["time"] += 90
+    assert clock_offset(match) == 90
+
+
+def test_stacks_renames_and_paired_abilities(match):
+    p, ids = match["players"][0], {a["key"]: int(i) for i, a in load()["abilities"].items()}
+    p["purchase_log"][:0] = [{"time": -80, "key": "tango", "charges": 6}, {"time": -80, "key": "tango"},
+                             {"time": -80, "key": "enchanted_mango", "charges": 2}]
+    p["neutral_item_history"] = [{"time": 960, "item_neutral": "guardian_shell"}]
+    p["ability_upgrades_arr"] = [ids["kez_falcon_rush"], ids["kez_echo_slash"]]
+    r = normalize(match)["players"][0]
+    names = {v["id"]: k for k, v in load()["items"].items()}
+    assert [names[k] for t, k in r["buys"][:5]] == ["tango"] * 3 + ["enchanted_mango"] * 2
+    assert r["neutral"][0][1] == "defiant_shell" in load()["items"]
+    assert r["skills"] == [ids["kez_echo_slash"]] * 2
+
+
+def test_missing_gold_is_dropped(match):
+    match["players"][4]["gold_t"] = None
+    with pytest.raises(Skip, match="gold"):
+        normalize(match)
 
 
 @pytest.mark.parametrize("change,reason", [

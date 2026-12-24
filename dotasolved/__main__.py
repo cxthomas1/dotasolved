@@ -5,7 +5,6 @@ import argparse
 import time
 
 from . import config
-from .limiter import next_utc_midnight
 
 
 def main(argv=None):
@@ -36,13 +35,15 @@ def main(argv=None):
         return
     from .page import write_page
     while a.cmd == "run":
-        why = crawler.run(a.max_matches)
-        print(why, flush=True)
-        if not (a.wait and "daily quota" in why):
+        print(crawler.run(a.max_matches), flush=True)
+        if not (a.wait and crawler.resume_at):
             break
+        resume_at = crawler.resume_at
         if store.counts().get("ok"):
             print(write_page(store, crawler), flush=True)  # a page to read while waiting
-        time.sleep(max(next_utc_midnight(time.time()) - time.time(), 0) + 5)
+        time.sleep(max(resume_at - time.time(), 0))
+    if a.cmd == "build":
+        crawler.renormalize()
     print(write_page(store, crawler))
 
 

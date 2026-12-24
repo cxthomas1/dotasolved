@@ -10,6 +10,7 @@ from pathlib import Path
 class Store:
     def __init__(self, path: Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.folder = Path(path).parent
         self.db = sqlite3.connect(path, timeout=60, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY, start INTEGER, rank REAL,"
@@ -27,9 +28,14 @@ class Store:
         blob = gzip.compress(json.dumps(rec, separators=(",", ":")).encode(), 5) if rec else None
         self.db.execute("UPDATE matches SET status=?, rec=? WHERE id=?", (status, blob, mid))
 
-    def todo(self) -> list[tuple[int, list[int]]]:
-        """Listed matches not fetched yet: (id, hero ids)."""
-        return [(i, json.loads(h)) for i, h in self.db.execute("SELECT id, heroes FROM matches WHERE status IS NULL ORDER BY id")]
+    def todo(self) -> list[tuple[int, list[int], int]]:
+        """Listed matches not fetched yet: (id, hero ids, day)."""
+        return [(i, json.loads(h), s // 86400) for i, h, s in
+                self.db.execute("SELECT id, heroes, start FROM matches WHERE status IS NULL ORDER BY id")]
+
+    def forget_records(self) -> None:
+        """Forget what became of fetched matches. The raw responses stay in the cache."""
+        self.db.execute("UPDATE matches SET status=NULL, rec=NULL WHERE status IS NOT NULL")
 
     def records(self):
         for (blob,) in self.db.execute("SELECT rec FROM matches WHERE status='ok' ORDER BY id"):

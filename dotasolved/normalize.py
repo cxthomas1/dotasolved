@@ -1,27 +1,40 @@
 """Turn a raw OpenDota match into the compact record the statistics use, or say why it is dropped."""
 from __future__ import annotations
 
+from functools import lru_cache
+
 from . import config
 from .constants import load
+
+VERSION = 2  # raise this when records change; stored matches are then read again from the cache
+
+BASE_CHARGES = {"tango": 3}  # one tango purchase gives three; every other item starts at one
+RENAMED = {"guardian_shell": "defiant_shell"}  # OpenDota's name in the craft log: name everywhere else
+# One ability that is logged under a second id while the hero is in another form.
+SAME_ABILITY = {"kez_falcon_rush": "kez_echo_slash", "kez_talon_toss": "kez_grappling_claw",
+                "kez_shodo_sai": "kez_kazurai_katana", "kez_ravens_veil": "kez_raptor_dance",
+                "wisp_tether_break": "wisp_tether"}
 
 
 class Skip(Exception):
     """The match cannot be used; the message is the reason, counted on the page."""
 
 
+@lru_cache(1)
+def same_ability() -> dict[int, int]:
+    ids = {a["key"]: int(i) for i, a in load()["abilities"].items()}
+    return {ids[a]: ids[b] for a, b in SAME_ABILITY.items() if a in ids and b in ids}
+
+
 def clock_offset(match: dict) -> int:
     """Seconds to subtract so that 0 is the horn.
 
-    Most parses log pre-game purchases with negative times. Some count from the start of the
-    pre-game period instead, which shows as no purchase at all before zero.
+    Nearly every parse counts from the horn. One that counts from the start of the pre-game period
+    runs on past the length of the match.
     """
-    first = [p["purchase_log"][0]["time"] for p in match["players"] if p.get("purchase_log")]
-    pre = match.get("pre_game_duration") or 90
-    if first and min(first) >= 0:
-        if min(first) <= pre:
-            return pre
-        raise Skip("no starting purchases logged")
-    return 0
+    last = max([e["time"] for p in match["players"] for e in p.get("purchase_log") or []]
+               + (match["players"][0].get("times") or [])[-1:], default=0)
+    return (match.get("pre_game_duration") or 90) if last > match["duration"] + 30 else 0
 
 
 def level_times(xp_t: list, times: list, offset: int, max_level: int) -> list[int | None]:
@@ -85,7 +98,10 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
         raise Skip("someone abandoned")
     if not m.get("version") or not m.get("radiant_gold_adv") or not all(p.get("purchase_log") for p in players):
         raise Skip("not parsed")
+    if any(not p.get("gold_t") or None in p["gold_t"] for p in players) or None in m["radiant_gold_adv"]:
+        raise Skip("no gold data")
     offset = clock_offset(m)
+    same = same_ability()
     items = load()["items"]
     times = players[0].get("times") or [60 * i for i in range(len(m["radiant_gold_adv"]))]
     est = {}
@@ -97,13 +113,17 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
         pos = est.get(p["player_slot"]) if est else p.get("position_est")
         if pos is None:
             raise Skip("no position")
-        buys = [[e["time"] - offset, items[e["key"]]["id"]] for e in p["purchase_log"] if e["key"] in items]
+        buys = []
+        for e in p["purchase_log"]:
+            if e["key"] in items:  # a stack bought at once is one entry with its charges
+                copies = max(int(e.get("charges") or 0) // BASE_CHARGES.get(e["key"], 1), 1)
+                buys += [[e["time"] - offset, items[e["key"]]["id"]]] * copies
         out.append({
             "h": p["hero_id"], "pos": pos, "rad": int(p["player_slot"] < 128), "acc": p.get("account_id"),
             "lvl": p.get("level") or 0, "buys": buys,
             "gold": p["gold_t"], "xp": p.get("xp_t") or [],
-            "skills": p.get("ability_upgrades_arr") or [],
-            "neutral": [[e["time"] - offset, e.get("item_neutral"), e.get("item_neutral_enhancement")]
+            "skills": [same.get(s, s) for s in p.get("ability_upgrades_arr") or []],
+            "neutral": [[e["time"] - offset, RENAMED.get(e.get("item_neutral"), e.get("item_neutral")), e.get("item_neutral_enhancement")]
                         for e in (p.get("neutral_item_history") or [])],
         })
         out[-1]["lvl_t"] = level_times(out[-1]["xp"], times, offset, out[-1]["lvl"])

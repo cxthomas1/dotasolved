@@ -1,15 +1,18 @@
 """The whole pull against a fake OpenDota, including running out of quota and resuming."""
 import copy
+import fcntl
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 
-from dotasolved import config
+from dotasolved import config, opendota
 from dotasolved.cache import Cache
-from dotasolved.client import Client
+from dotasolved.client import ApiError, Client
 from dotasolved.constants import load
 from dotasolved.limiter import Limiter, Limits
 from dotasolved.opendota import DAY, Crawler
@@ -64,10 +67,11 @@ def crawl(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "FOCUS_GAMES", 60)
     server = FakeOpenDota()
 
-    def make(per_day):
+    def make(per_day, session=server, clock=lambda: 1_800_000_000.0):
         store = Store(tmp_path / "state.sqlite")
         client = Client(config.OPENDOTA, Cache(tmp_path / "cache"),
-                        Limiter(tmp_path / "l.sqlite", "x", Limits(10_000, per_day)), session=server)
+                        Limiter(tmp_path / "l.sqlite", "x", Limits(10_000, per_day), clock=clock), session=session,
+                        sleep=lambda s: None)
         return Crawler(client, store, log=lambda *_: None, now=lambda: config.PATCH_START + 3 * DAY), store
     return make, server
 
@@ -75,12 +79,12 @@ def crawl(tmp_path, monkeypatch):
 def test_quota_stop_then_resume_repeats_nothing(crawl):
     make, server = crawl
     c, store = make(per_day=60)
-    assert "daily quota" in c.run()
+    assert "daily quota" in c.run() and c.resume_at
     first = store.counts()
     assert 0 < first["ok"] < 60
     c, store = make(per_day=10_000)
     c.run()
-    assert store.counts()["ok"] >= 60
+    assert store.counts()["ok"] >= 60 and not c.resume_at
     answered = [u for u in server.calls if "/matches/" in u or "explorer" in u]
     assert len(answered) == len(set(answered)), "something was asked for twice"
 
@@ -91,24 +95,97 @@ def test_unusable_matches_are_counted_and_replaced(crawl):
     c.run()
     n = store.counts()
     assert n["not parsed"] > 0 and n["someone abandoned"] > 0
-    focus = c.names[config.FOCUS[0]]
-    assert c.have()[focus] >= 60
+    assert c.have()[c.names[config.FOCUS[0]]] >= 60
     assert all(r["rank"] == 75 for r in store.records())
 
 
-def test_downloaded_but_unprocessed_matches_are_used(crawl):
+def test_matches_come_from_every_listed_day(crawl):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    c.run(max_matches=40)
+    days = Counter((r["start"] - config.PATCH_START) // DAY for r in store.records())
+    assert set(days) == {0, 1} and min(days.values()) >= 8
+
+
+def test_an_odd_match_does_not_stop_this_run_or_the_next(crawl, monkeypatch):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    real, bad = opendota.normalize, []
+
+    def odd(body, rank):
+        bad.append(body["match_id"])
+        if body["match_id"] % 7 == 0:
+            raise TypeError("null in a list")
+        return real(body, rank)
+    monkeypatch.setattr(opendota, "normalize", odd)
+    c.run(max_matches=40)
+    assert store.counts()["unreadable"] > 0 and store.counts()["ok"] > 0
+    assert make(per_day=10_000)[0].run(max_matches=0) == "stopped at --max-matches"
+
+
+def test_new_reading_rules_reread_the_cache_without_calls(crawl):
     make, server = crawl
     c, store = make(per_day=10_000)
+    c.run(max_matches=20)
+    calls, before = len(server.calls), store.counts()
+    store.set("normalize", -1)
+    make(per_day=10_000)[0].renormalize()
+    assert store.counts() == before and len(server.calls) == calls
+
+
+class Broken:
+    """An API that answers every call with the same failure."""
+
+    def __init__(self, status):
+        self.status, self.headers, self.n = status, {}, 0
+
+    def get(self, url, headers=None, timeout=None):
+        self.n += 1
+        if self.status is None:
+            raise requests.ConnectionError("refused")
+        return Reply({"error": "no"}, self.status)
+
+
+@pytest.mark.parametrize("status", [None, 403, 503])
+def test_an_outage_stops_the_run_and_keeps_the_quota(crawl, status):
+    make, _ = crawl
+    c, store = make(per_day=2950)
+    c.list_next_day(); c.list_next_day()
+    left = c.c.limiter.left_today()
+    c, store = make(per_day=2950, session=Broken(status))
+    assert "not answering" in c.run()
+    assert c.c.limiter.left_today() == left and c.c.http.n < 200
+
+
+def test_listing_failures_do_not_end_the_run(crawl):
+    make, server = crawl
+    c, _ = make(per_day=10_000)
     c.list_next_day()
-    mid = store.todo()[1][0]
-    c.c.get(f"/matches/{mid}")
-    c.run(max_matches=0)
-    assert store.db.execute("SELECT status FROM matches WHERE id=?", (mid,)).fetchone()[0]
+    fine, c.c.get = c.c.get, lambda path, *a, **k: (_ for _ in ()).throw(ApiError(503, path)) if path == "/explorer" else fine(path, *a, **k)
+    assert c.run(max_matches=20) == "stopped at --max-matches"
+
+
+def test_max_matches_holds_across_quota_stops(crawl):
+    make, _ = crawl
+    c, store = make(per_day=45)
+    c.run(max_matches=30)
+    c.c.limiter.limits = Limits(10_000, 10_000)
+    c.run(max_matches=30)
+    assert sum(n for k, n in store.counts().items() if k != "listed") == 30
+
+
+def test_a_second_run_is_refused(crawl):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    with open(store.folder / "run.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert "already" in c.run()
 
 
 def test_estimate_agrees_with_the_real_crawl(crawl):
     make, _ = crawl
     c, store = make(per_day=10_000)
+    assert c.estimate()["calls"] is None  # nothing listed, nothing known
     hero = c.names[config.FOCUS[0]]
     c.stages = [{hero: 60}, {hero: 60}]
     c.run(max_matches=30)
@@ -116,3 +193,12 @@ def test_estimate_agrees_with_the_real_crawl(crawl):
     before, guess = tried(), c.estimate()["matches_needed"]
     c.run()
     assert abs(guess - (tried() - before)) <= 16  # up to one batch
+
+
+def test_estimate_survives_a_day_without_usable_matches(crawl):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    c.list_next_day()
+    for mid, _, _ in store.todo()[:30]:
+        store.finish(mid, "not parsed")
+    assert c.estimate()["matches_needed"] > 0
