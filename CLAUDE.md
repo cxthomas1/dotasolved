@@ -51,16 +51,17 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
 
 - Free tier: 60 calls a minute, 3,000 a UTC day, per IP. We use 55 and 2,950. A key costs $0.01 per 100 calls.
   Cloud machines share IPs, so others can use up the free quota first. The server's own count wins.
-- `/explorer` and parse requests count as 10 calls for the limit, but one for billing. One explorer query lists a day: 14,000 to 24,000 matches.
+- `/explorer` and parse requests count as 10 calls for the limit, but one for billing. One explorer query
+  lists a day: 14,000 to 24,000 matches.
 - Listed matches are fetched directly. All 211 listed matches checked on 23 and 24 Dec had replay data, so
   crossing the list with `/parsedMatches` would cost more than the few misses. Misses are counted on the page.
 - `avg_rank_tier` tops out at 75: ten Immortals average to 75. A cutoff of 80 returns nothing.
 - No data licence or terms beyond "best effort" were found. We credit OpenDota on the page.
 - Games with anyone above about 8,500 MMR are hidden from every public API.
 - Dotabuff and Dota2ProTracker refuse automated access. Do not scrape them.
-- STRATZ is the way to scale: it parses most games itself and takes 10 to 20 matches per request. It needs a
-  token (`STRATZ_TOKEN`) and the owner's agreement. Its aggregates cannot be corrected for gold lead, and
-  its leads are net worth while OpenDota's are gold earned, so never mix the two in one model.
+- STRATZ is the fallback if OpenDota goes away. It takes about 10 full matches per request but needs a token
+  (`STRATZ_TOKEN`) and the owner's agreement. Its aggregates cannot be corrected for gold lead, and its
+  leads are net worth while OpenDota's are gold earned, so never mix the two in one model.
 
 ## Method
 
