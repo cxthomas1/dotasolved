@@ -34,7 +34,7 @@ features are open: use judgment, and explain any better method in the reply and 
 | `limiter.py` | one budget in SQLite shared by all processes; server headers win over our count |
 | `cache.py`, `client.py` | every response kept as gzip JSON; the only network code |
 | `opendota.py` | what to fetch next: focus heroes to 1,000 games, then every hero to 500; the time estimate |
-| `normalize.py` | raw match to compact record, or the reason it is dropped |
+| `normalize.py` | raw match to compact record, or the reason it is dropped. Raise `VERSION` to reread the cache |
 | `store.py` | progress in `data/state.sqlite` |
 | `baseline.py` | P(win) from gold lead, XP lead, own farm, draft, side, minute |
 | `shrink.py` | compares the options at one decision, with partial pooling |
@@ -53,6 +53,7 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
   Cloud machines share IPs, so others can use up the free quota first. The server's own count wins.
 - `/explorer` and parse requests count as 10 calls for the limit, but one for billing. One explorer query
   lists a day: 14,000 to 24,000 matches.
+- Matches are drawn evenly over the listed days. Twelve days are listed first, then one more per 100 matches.
 - Listed matches are fetched directly. All 211 listed matches checked on 23 and 24 Dec had replay data, so
   crossing the list with `/parsedMatches` would cost more than the few misses. Misses are counted on the page.
 - `avg_rank_tier` tops out at 75: ten Immortals average to 75. A cutoff of 80 returns nothing.
@@ -66,21 +67,29 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
 ## Method
 
 1. **Decision, not item.** Each choice is scored from the moment it opens: the previous big item for item N,
-   5:00 for the first, the level for a talent, the craft for a neutral item, 0:00 for starting items.
+   5:00 for the first, plain boots for boots, the level for a talent, the craft for a neutral item, 0:00 for
+   starting items.
 2. **Residual = result minus P(win) at that moment.** This corrects for game length and gold lead at once.
    The model is cross-fitted by match and never sees later game state.
 3. **Unfinished items count.** If the game ended first, the parts bought show what was being built.
    Otherwise only long games would count, which flatters expensive items.
-4. **Second opinion.** Items are also scored at the minute they are finished. "High" needs both to agree.
-   Scoring at completion alone ignores the cost of saving up.
-5. **Partial pooling.** Differences between options are shrunk by an amount learned from all heroes. An item
-   starts from how it does for other heroes in that position. One player's games are clustered.
-6. **Default to the common pick.** Overrule it only at 90% probability. High: beats every alternative at 95%.
+4. **Two scorings, and both must agree.** Items, boots and max-first are also scored at the minute they are
+   finished. The opening score includes the cost of saving up, but it is fooled when players change plan
+   because of how the game goes: whoever gets ahead switches to the greedy item. The finish score cannot be
+   fooled that way, but ignores the saving. An item overrules the common pick only if both say so. The price:
+   an item that is better only because it comes sooner cannot overrule.
+5. **Never name a choice after a later purchase.** A finished Yasha is its own step and Manta the next one,
+   however fast it came. Merging them made upgrades look 9 to 20 points better than they are.
+6. **Partial pooling.** Differences between options are shrunk by an amount learned from all heroes. An item
+   starts from how it does for other heroes in that position. One player's games count for less than separate
+   players' games.
+7. **Default to the common pick.** Overrule it only at 90% probability. High: beats every alternative at 95%.
    Medium: the same at 90%, or common with nothing clearly better. Low: cannot separate. Not enough data:
-   under 100 games at the decision, or 30 with the pick.
-7. **Checks, all printed on the page.** Calibration on unseen matches. A placebo that shuffles picks to
-   measure false alarms, with shrinkage kept as learned from real picks. Replication: the best-looking option
-   in half the matches is tested in the other half. `tests/sim.py` has matches with known item effects.
+   under 100 games at the decision, 30 with the pick, or 10 different players behind it.
+8. **Checks, all printed on the page.** Calibration on unseen matches. A placebo that shuffles picks to
+   measure false alarms from luck. Replication: the best-looking option in half the matches is tested in the
+   other half. The last two cannot see why a player chose an item, so the page also shows how often the two
+   scorings disagree. `tests/sim.py` has matches with known item effects, and with players who change plan.
 
 Results are associations, not proof. Players buy in answer to enemy heroes and the model only partly sees it.
 
@@ -89,7 +98,9 @@ Results are associations, not proof. Players buy in answer to enemy heroes and t
 - Four neutral tiers at 0, 15, 30 and 50 minutes. `dotaconstants` lost the tier field, so tiers are read from craft times.
 - Talents have their own points since 7.40; do not count them as skill points. Facets are gone since 7.41.
 - `dotaconstants` still has the old XP curve; `constants.py` reads the new one from the patch notes.
-- Some parses count time from the pre-game start instead of the horn; `clock_offset` handles both.
+- A stack bought at once is one log entry with `charges`. `normalize.py` also handles a clock that starts before
+  the horn, abilities with two ids (Kez, Io) and Defiant Shell, which the craft log calls `guardian_shell`.
+- A craft without an artifact means the player kept the old one. Each artifact is offered in one game of three.
 
 New patch: run `constants`, update `PATCH` and `PATCH_START`, move `data/` aside, run again.
 

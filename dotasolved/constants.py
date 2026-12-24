@@ -17,6 +17,8 @@ REGISTRY = "https://registry.npmjs.org/dotaconstants/latest"
 
 # Items worth a slot of their own although nothing is assembled into them.
 STANDALONE = {"blink", "ghost", "aghanims_shard"}
+EARLY = {"bottle", "infused_raindrop"}  # finished items without parts
+MAJOR = {"moon_shard"}                 # tagged as a consumable
 BOOTS = {"power_treads", "phase_boots", "arcane_boots", "tranquil_boots", "travel_boots"}
 MAJOR_COST = 1700  # finished items from this price are build slots; cheaper ones are "early items"
 
@@ -91,9 +93,9 @@ def item_class() -> dict[str, str]:
     out = {}
     for k, v in load()["items"].items():
         finished = (bool(v["parts"]) or k in STANDALONE) and not v["consumable"] and k != "ward_dispenser"
-        if k in BOOTS or (finished and 0 < v["cost"] < MAJOR_COST and k not in STANDALONE):
+        if k in EARLY or k in BOOTS or (finished and 0 < v["cost"] < MAJOR_COST and k not in STANDALONE):
             out[k] = "early"
-        elif finished and v["cost"] > 0:
+        elif k in MAJOR or (finished and v["cost"] > 0):
             out[k] = "major"
         else:
             out[k] = "other"

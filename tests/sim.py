@@ -13,7 +13,9 @@ FIRST = {"bfury": (3900, 0.0, 0.0),      # plain
          "maelstrom": (2950, 0.05, -0.3)}  # really good, bought a little more when behind
 
 
-def simulate(n, seed=0, effects=True, randomised=False):
+def simulate(n, seed=0, effects=True, randomised=False, replan=0.0):
+    """`replan`: share of players who, after a 2,000 gold swing while saving up, change to the greedy item
+    (Radiance, when it went well) or the cheap one (Maelstrom, when it went badly)."""
     rng = np.random.default_rng(seed)
     heroes = [h for h in map(int, load()["heroes"]) if h != HERO][:40]
     out = []
@@ -26,13 +28,15 @@ def simulate(n, seed=0, effects=True, randomised=False):
         own = np.zeros((10, dur + 1))
         rate = np.array([.62, .55, .48, .33, .28] * 2) * rng.normal(1, .08, 10)
         me = 0 if side == 1 else 5
-        choice, done = None, None
+        choice, done, flexible, opened = None, None, rng.random() < replan, 0.0
         for t in range(1, dur + 1):
             mine = side * lead[t - 1]
             if t == 5:
                 u = np.array([FIRST[k][2] * (0 if randomised else mine) for k in names]) + np.array([.6, 0, 0])
-                p = np.exp(u - u.max()); choice = names[rng.choice(3, p=p / p.sum())]
+                p = np.exp(u - u.max()); choice, opened = names[rng.choice(3, p=p / p.sum())], mine
             drift = 0.0
+            if choice and done is None and flexible and abs(mine - opened) > 2:
+                choice, flexible = "radiance" if mine > opened else "maelstrom", False
             if choice and done is None and own[me, t - 1] >= 1.0 + FIRST[choice][0] / 1000:
                 done = t
             if done and effects:

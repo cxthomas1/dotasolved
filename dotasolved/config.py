@@ -23,6 +23,7 @@ MIN_DURATION = 600      # seconds; shorter games are remakes and early abandons
 POSITION_SHARE = 0.10   # a position is "commonly played" from this share of the hero's games
 MIN_DECISIONS = 100     # games that reached the decision; below this: not enough data
 MIN_PICKS = 30          # games with the recommended option; below this: not enough data
+MIN_PLAYERS = 10        # different players behind the recommended option; below this: not enough data
 MIN_OPTION = 15         # options seen fewer times are pooled into "other"
 SWITCH_PROB = 0.90      # needed to recommend something other than the most common pick
 HIGH_PROB = 0.95        # needed against every alternative for "high". At 0.90, luck alone passes too often

@@ -86,7 +86,8 @@ class Crawler:
         self.c, self.s, self.log = client, store, log
         self.names = {h["name"]: int(i) for i, h in load()["heroes"].items()}
         # Focus heroes first, with more games; then every hero.
-        self.stages = [{self.names[n]: config.FOCUS_GAMES for n in config.FOCUS},
+        self.focus = [self.names[n] for n in config.FOCUS]
+        self.stages = [{h: config.FOCUS_GAMES for h in self.focus},
                        {h: config.TARGET_GAMES for h in self.names.values()}]
         self.until = int(now() - DAY) // DAY * DAY  # leave the last day for replays to be read
         self.done = self.failed_lists = 0

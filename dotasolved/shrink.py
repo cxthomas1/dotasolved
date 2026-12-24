@@ -10,7 +10,7 @@ correction, and it also covers looking at thousands of comparisons.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import erf, sqrt
 
 import numpy as np
@@ -36,26 +36,28 @@ class Decision:
     pooled: frozenset = frozenset()  # labels that are leftovers, never recommended
     prior: dict = field(default_factory=dict)  # label -> (mean, variance)
     match: np.ndarray | None = None
+    skill: float = 0.10  # how much players' real strength differs beyond the model, in win chance
 
     def part(self, keep: np.ndarray) -> "Decision":
         """The same decision, seen in some of its games only."""
         pick = lambda v: [x for x, k in zip(v, keep) if k]
-        return Decision(self.key, self.family, pick(self.label), self.resid[keep], self.chance[keep],
-                        pick(self.player), self.pooled, dict(self.prior), self.match[keep])
+        return replace(self, label=pick(self.label), resid=self.resid[keep], chance=self.chance[keep],
+                       player=pick(self.player), match=self.match[keep])
 
     def summary(self):
         labels = sorted(set(self.label), key=lambda l: (-self.label.count(l), str(l)))
         lab, who = np.array([labels.index(l) for l in self.label]), np.array([str(p) for p in self.player])
-        n, mean, se2 = [], [], []
+        n, mean, se2, people = [], [], [], []
         for k in range(len(labels)):
             m = lab == k
             r, c = self.resid[m], self.chance[m]
             n.append(int(m.sum())); mean.append(r.mean())
             model = (c * (1 - c)).sum() / m.sum() ** 2
-            _, g = np.unique(who[m], return_inverse=True)  # one player's games are not independent
-            robust = (np.bincount(g, r - r.mean()) ** 2).sum() / m.sum() ** 2
-            se2.append(max(model, robust, 1e-5))
-        return labels, np.array(n), np.array(mean), np.array(se2)
+            _, games = np.unique(who[m], return_counts=True)
+            # One player's games share that player's strength, so they count for less than separate ones.
+            shared = self.skill ** 2 * (games * (games - 1)).sum() / m.sum() ** 2
+            se2.append(max(model + shared, 1e-5)); people.append(len(games))
+        return labels, np.array(n), np.array(mean), np.array(se2), np.array(people)
 
 
 def _posterior(mean, se2, m0, v0, tau):
@@ -74,6 +76,7 @@ class Fit:
     n: np.ndarray
     raw: np.ndarray
     parts: list  # (weight, mean vector, covariance) per tau
+    players: np.ndarray
 
     def linear(self, a) -> tuple[float, float, float, float, float]:
         """mean, sd, P(>0) and the central interval's half-width factor for a combination of effects."""
@@ -129,15 +132,16 @@ def tau_weights(summaries) -> np.ndarray:
 
 def fit_family(decisions: list[Decision], w: np.ndarray | None = None) -> tuple[list[Fit], np.ndarray]:
     """Fit every decision of one kind. `w` reuses tau weights learned elsewhere instead of learning them."""
-    rows = []
+    rows, people = [], []
     for d in decisions:
-        labels, n, mean, se2 = d.summary()
+        labels, n, mean, se2, who = d.summary()
+        people.append(who)
         pr = [d.prior.get(l, (0.0, 0.0)) for l in labels]
         rows.append((labels, n, mean, se2, np.array([p[0] for p in pr]), np.array([p[1] for p in pr])))
     w = tau_weights(rows) if w is None else w
     fits = []
-    for labels, n, mean, se2, m0, v0 in rows:
+    for (labels, n, mean, se2, m0, v0), who in zip(rows, people):
         parts = [(wi, *_posterior(mean, se2, m0, v0, t)[:2]) for wi, t in zip(w, TAUS) if wi > 1e-6]
         s = sum(p[0] for p in parts)
-        fits.append(Fit(labels, n, mean, [(wi / s, m, C) for wi, m, C in parts]))
+        fits.append(Fit(labels, n, mean, [(wi / s, m, C) for wi, m, C in parts], who))
     return fits, w
