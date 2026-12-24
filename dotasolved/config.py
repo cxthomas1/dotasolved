@@ -25,6 +25,7 @@ MIN_DECISIONS = 100     # games that reached the decision; below this: not enoug
 MIN_PICKS = 30          # games with the recommended option; below this: not enough data
 MIN_OPTION = 15         # options seen fewer times are pooled into "other"
 SWITCH_PROB = 0.90      # needed to recommend something other than the most common pick
+HIGH_PROB = 0.95        # needed against every alternative for "high". At 0.90, luck alone passes too often
 CRED = 0.90             # width of the credible intervals shown
 TARGET_GAMES = 500      # matches wanted per hero
 FOCUS_GAMES = 1000      # and for the focus heroes

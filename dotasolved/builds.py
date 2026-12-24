@@ -96,7 +96,8 @@ class Engine:
         label = [o if count[o] >= config.MIN_OPTION else OTHER for _, o, _ in picks]
         chance = self.base.predict_many([(r.g, r.i, t) for r, _, t in picks])
         win = np.array([r.win for r, _, _ in picks])
-        return Decision(key, family, label, win - chance, chance, [r.who for r, _, _ in picks], frozenset([OTHER]))
+        return Decision(key, family, label, win - chance, chance, [r.who for r, _, _ in picks], frozenset([OTHER]),
+                        match=np.array([r.g.id for r, _, _ in picks]))
 
     def add(self, d: Decision | None):
         if d is not None:
@@ -269,14 +270,21 @@ class Engine:
         if beats is None:
             grade, why = ("medium", "nearly everyone picks this, so there is nothing to test it against") if share >= 0.8 else \
                          ("low", "no alternative has enough games to compare")
-        elif beats >= 0.90 and (check is None or check >= 0.70):
+        elif beats >= config.HIGH_PROB and (check is None or check >= 0.70):
             grade, why = "high", "beats every alternative with enough games"
+        elif beats >= config.SWITCH_PROB and (check is None or check >= 0.70):
+            grade, why = "medium", "probably better than every alternative with enough games"
         elif close >= 0.80 and share >= 0.4:
             grade, why = "medium", "most common pick; no alternative is clearly better or clearly worse"
         else:
             grade, why = "low", "the data cannot separate it from the alternatives"
-        if check is not None and beats is not None and beats >= 0.90 and check < 0.70:
+        if check is not None and beats is not None and beats >= config.SWITCH_PROB and check < 0.70:
             why = "looks better from the decision, but not from the moment it is finished"
+        order = [pick] + sorted((i for i in able if i != pick), key=lambda i: -f.n[i])
+        for a in range(1, len(order) - 1):  # by popularity, but a clearly better option moves up
+            for b in range(len(order) - 1, a, -1):
+                if f.prob_above(f.pair(order[b], order[b - 1])) >= config.SWITCH_PROB:
+                    order[b - 1], order[b] = order[b], order[b - 1]
         opts = []
         for i in sorted(real, key=lambda i: -f.n[i]):
             a = f.versus_rest(i)
@@ -285,7 +293,7 @@ class Engine:
                          "edge": f.linear(a)[0], "lo": lo, "hi": hi})
         return {"status": "ok", "n": total, "pick": f.labels[pick], "common": f.labels[common], "share": share,
                 "picks": int(f.n[pick]), "grade": grade, "why": why, "p_best": beats, "switched": pick != common,
-                "options": opts}
+                "order": [f.labels[i] for i in order], "options": opts}
 
     def run(self) -> dict:
         self.slot_info = defaultdict(list)

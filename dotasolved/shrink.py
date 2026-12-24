@@ -35,6 +35,13 @@ class Decision:
     player: list
     pooled: frozenset = frozenset()  # labels that are leftovers, never recommended
     prior: dict = field(default_factory=dict)  # label -> (mean, variance)
+    match: np.ndarray | None = None
+
+    def part(self, keep: np.ndarray) -> "Decision":
+        """The same decision, seen in some of its games only."""
+        pick = lambda v: [x for x, k in zip(v, keep) if k]
+        return Decision(self.key, self.family, pick(self.label), self.resid[keep], self.chance[keep],
+                        pick(self.player), self.pooled, dict(self.prior), self.match[keep])
 
     def summary(self):
         labels = sorted(set(self.label), key=lambda l: (-self.label.count(l), str(l)))

@@ -50,11 +50,14 @@ OpenDota, because it needs no key, its SQL explorer lists ranked high-rank match
 returns purchases with times, gold lead per minute, skill order, neutral crafts and estimated position.
 
 - Free tier: 60 calls a minute, 3,000 a UTC day, per IP. We use 55 and 2,950. A key costs $0.01 per 100 calls.
-- `/explorer` and parse requests count as 10 calls. One explorer query lists a day: 14,000 to 24,000 matches.
+  Cloud machines share IPs, so others can use up the free quota first. The server's own count wins.
+- `/explorer` and parse requests count as 10 calls for the limit, but one for billing. One explorer query lists a day: 14,000 to 24,000 matches.
 - Listed matches are fetched directly. All 211 listed matches checked on 23 and 24 Dec had replay data, so
   crossing the list with `/parsedMatches` would cost more than the few misses. Misses are counted on the page.
 - `avg_rank_tier` tops out at 75: ten Immortals average to 75. A cutoff of 80 returns nothing.
+- No data licence or terms beyond "best effort" were found. We credit OpenDota on the page.
 - Games with anyone above about 8,500 MMR are hidden from every public API.
+- Dotabuff and Dota2ProTracker refuse automated access. Do not scrape them.
 - STRATZ is the way to scale: it parses most games itself and takes 10 to 20 matches per request. It needs a
   token (`STRATZ_TOKEN`) and the owner's agreement. Its aggregates cannot be corrected for gold lead, and
   its leads are net worth while OpenDota's are gold earned, so never mix the two in one model.
@@ -71,11 +74,12 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
    Scoring at completion alone ignores the cost of saving up.
 5. **Partial pooling.** Differences between options are shrunk by an amount learned from all heroes. An item
    starts from how it does for other heroes in that position. One player's games are clustered.
-6. **Default to the common pick.** Overrule it only at 90% probability. High: beats every alternative at 90%.
-   Medium: common, nothing clearly better. Low: cannot separate. Under 100 games at the decision or 30 with
-   the pick: not enough data.
-7. **Checks.** Calibration on unseen matches, and a placebo that shuffles picks to measure false alarms.
-   Both are printed on the page. `tests/sim.py` has matches with known item effects.
+6. **Default to the common pick.** Overrule it only at 90% probability. High: beats every alternative at 95%.
+   Medium: the same at 90%, or common with nothing clearly better. Low: cannot separate. Not enough data:
+   under 100 games at the decision, or 30 with the pick.
+7. **Checks, all printed on the page.** Calibration on unseen matches. A placebo that shuffles picks to
+   measure false alarms, with shrinkage kept as learned from real picks. Replication: the best-looking option
+   in half the matches is tested in the other half. `tests/sim.py` has matches with known item effects.
 
 Results are associations, not proof. Players buy in answer to enemy heroes and the model only partly sees it.
 

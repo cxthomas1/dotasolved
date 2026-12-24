@@ -120,6 +120,41 @@ def placebo(e: Engine, rounds=5, seed=7) -> dict:
     return out
 
 
+def replicate(e: Engine) -> dict:
+    """Find the best-looking option at each decision in half the matches, then look at it in the other half.
+
+    If the method is honest, the gain it promises is about the gain that shows up in matches it did not use.
+    """
+    promised, seen, var = [], [], []
+    for fam, ds in e.decisions.items():
+        if fam.startswith("item_done"):
+            continue
+        for d in ds:
+            half = (d.match // 10) % 2 == 0
+            for a, b in ((half, ~half), (~half, half)):
+                if min(a.sum(), b.sum()) < config.MIN_DECISIONS:
+                    continue
+                f = fit_family([d.part(a)], e.weights[fam])[0][0]
+                other = d.part(b)
+                lab = np.array([str(x) for x in other.label])
+                able = [i for i, l in enumerate(f.labels) if l != OTHER and f.n[i] >= config.MIN_PICKS // 2
+                        and config.MIN_PICKS // 2 <= (lab == str(l)).sum() < len(lab)]
+                if not able:
+                    continue
+                edge = {i: f.linear(f.versus_rest(i))[0] for i in able}
+                best = max(edge, key=edge.get)
+                m = lab == str(f.labels[best])
+                promised.append(edge[best]); seen.append(other.resid[m].mean() - other.resid[~m].mean())
+                v = other.chance * (1 - other.chance)
+                var.append(v[m].sum() / m.sum() ** 2 + v[~m].sum() / (~m).sum() ** 2)
+    if not promised:
+        return {"n": 0}
+    w = 1 / np.array(var)
+    # Decisions share games, so this error is a little too small.
+    return {"n": len(promised), "promised": float(np.average(promised, weights=w)),
+            "seen": float(np.average(seen, weights=w)), "se": float(w.sum() ** -0.5)}
+
+
 def tally(heroes: dict) -> dict:
     c = Counter()
     for h in heroes.values():
@@ -152,6 +187,7 @@ def collect(store, crawler) -> dict:
             heroes[str(h)].setdefault("split", {})[str(pos)] = len(rows)
         out["check"] = e.base.check
         out["placebo"] = placebo(e)
+        out["replicate"] = replicate(e)
         out["tally"] = tally(heroes)
         out["players"] = len({r.who for rs in e.rows.values() for r in rs})
         out["tiers"] = e.tier_of

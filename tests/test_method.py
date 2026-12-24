@@ -5,6 +5,7 @@ import pytest
 import sim
 from dotasolved import config
 from dotasolved.builds import OTHER, Engine, base_parts, intended, major_items
+from dotasolved.results import placebo, replicate
 from dotasolved.shrink import Decision, fit_family
 
 
@@ -86,3 +87,40 @@ def test_unfinished_items_are_read_from_their_parts():
     assert "relic" in base_parts("radiance")
     assert intended(R, 800, ["radiance", "manta"]) == "radiance"
     assert intended(R, 950, ["radiance", "manta"]) is None
+
+
+def planted(gain, seed, k=60, n=600):
+    """k decisions between a and b with random win chances; b is better by `gain`."""
+    rng, ds = np.random.default_rng(seed), []
+    for h in range(k):
+        c, b = rng.uniform(.3, .7, n), rng.random(n) < .4
+        ds.append(Decision(("x", h, 1), "x", ["b" if x else "a" for x in b], (rng.random(n) < c + gain * b) - c, c,
+                           list(range(n)), match=np.arange(n) * 10))
+    fits, w = fit_family(ds)
+    e = Engine.__new__(Engine)
+    e.decisions, e.fits, e.weights = {"x": ds}, {d.key: f for d, f in zip(ds, fits)}, {"x": w}
+    return e
+
+
+def test_promises_hold_in_the_other_half_of_the_matches():
+    real, nothing = replicate(planted(.06, 1)), replicate(planted(0, 2))
+    assert abs(real["promised"] - real["seen"]) < 3 * real["se"] and real["seen"] > .04
+    assert nothing["promised"] < .01 and abs(nothing["seen"]) < 3 * nothing["se"]
+
+
+def test_placebo_wipes_out_a_real_edge():
+    e = planted(.10, 3)
+    before = {k: e.recommend(k)["pick"] for k in e.fits}
+    assert sum(v == "b" for v in before.values()) > 40  # really better, so the common pick is overruled
+    p = placebo(e)
+    assert p["high"] / p["decisions"] < .15
+    assert {k: e.recommend(k)["pick"] for k in e.fits} == before  # the real verdicts are put back
+
+
+def test_fallback_order_starts_with_the_pick_and_follows_popularity():
+    rng = np.random.default_rng(0)
+    lab = list(np.repeat(["a", "b", "c"], [400, 300, 200]))
+    d = Decision(("x", 1, 1), "x", lab, rng.choice([-.5, .5], 900), np.full(900, .5), list(range(900)))
+    e = Engine.__new__(Engine)
+    e.fits = {d.key: fit_family([d], np.eye(11)[0])[0][0]}  # no differences allowed
+    assert e.recommend(d.key)["order"] == ["a", "b", "c"]
