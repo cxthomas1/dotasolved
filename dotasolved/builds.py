@@ -308,6 +308,8 @@ class Engine:
                 "picks": int(f.n[pick]), "players": int(f.players[pick]), "grade": grade, "reason": reason,
                 "p_best": beats[worst] if worst is not None else None, "tested": bool(tested), "switched": pick != common,
                 "rival": None if rival is None else f.labels[rival],
+                "beats": [(f.labels[i], f.labels[j]) for i in named for j in named if i != j and enough(i) and enough(j)
+                          and DIFFER not in (f.labels[i], f.labels[j]) and sure(i, j) >= config.SWITCH_PROB],
                 "opening": any(sure(i, common, view="opening") >= config.SWITCH_PROB for i in better),
                 # no option leads: the page shows the choice, not one name
                 "split": key[0] == "item" and reason in ("unclear", "close", "scattered", "worse") and now < 0.5,

@@ -35,6 +35,9 @@ def names(data: dict) -> dict:
                 elif one.startswith("enhancement_"):
                     items[one] = {"name": one[12:].replace("_", " ").capitalize(), "cost": 0}
     walk(data["heroes"])
+    for k in items:  # so that an upgrade can say what it is built from
+        if parts := [p for p in c["items"][k]["parts"] if p in items] if k in c["items"] else None:
+            items[k]["parts"] = parts
     heroes = {i: {"key": h["key"], "name": h["name"], "attr": h["attr"], "talents": h["talents"]} for i, h in c["heroes"].items()}
     return {"items": items, "abilities": abilities, "heroes": heroes}
 

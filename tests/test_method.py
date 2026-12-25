@@ -328,3 +328,8 @@ def test_a_move_during_the_patch_changes_the_common_pick():
     e.start, e.last, e.trend = {i: i * 28 * day // n for i in range(n)}, 28 * day, {}
     e._watch_trend(steady)
     assert not e.trend
+
+
+def test_a_clear_loser_is_named_even_when_the_pick_is_neither():
+    r = judged({"a": 1500, "b": 1000, "c": 900}, key=("talent", 1, 1), gain={"b": .12, "c": -.12, "a": .06})
+    assert ("b", "c") in r["beats"] and ("c", "b") not in r["beats"]

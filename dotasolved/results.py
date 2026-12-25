@@ -89,7 +89,8 @@ def start_data(e: Engine, key, rows) -> dict:
             o["added"] = [{"id": k, "n": m, "share": round(m / len(group), 3)} for k, m in extra.most_common(8) if m / len(group) >= 0.10 and m >= 5]
         for o in rec["options"]:
             o["id"] = name(o["id"])
-        rec |= {k: name(rec[k]) for k in ("pick", "common", "rival")} | {"order": [name(x) for x in rec["order"]]}
+        rec |= {k: name(rec[k]) for k in ("pick", "common", "rival")} | {
+            "order": [name(x) for x in rec["order"]], "beats": [[name(x) for x in p] for p in rec["beats"]]}
     # Mids start with little and keep the rest for Bottle.
     left = [600 - cost(s) for r in rows if (s := start_items(r))]
     long = [r for r in rows if r.g.dur >= 180]
