@@ -22,6 +22,7 @@ features are open: use judgment, and explain any better method in the reply and 
     python -m dotasolved build           # rebuild the page from disk, no network
     python -m dotasolved status          # progress and time to full coverage
     python -m dotasolved constants       # refresh heroes, items and patch notes from npm
+    python -m dotasolved icons           # download hero, item and ability pictures; build puts them inside the page
     python -m pytest -q
 
 `.env` (optional): `OPENDOTA_API_KEY`. Without it the free tier applies.
@@ -43,6 +44,7 @@ features are open: use judgment, and explain any better method in the reply and 
 | `lists.py` | what players do, without a verdict: later items, small items, answers to enemy heroes |
 | `checks.py` | placebo, detection rate, replication |
 | `results.py`, `page.py`, `page.html` | page data, the page |
+| `icons.py` | pictures from Valve's server, kept in `data/icons`; not in git, because the artwork is Valve's |
 
 `data/` is not in git and is safe to keep between runs. Never call the API outside `client.py`: parallel
 workers and subagents must share the limiter. Never delete `data/cache`; it is the only copy of paid-for calls.

@@ -18,16 +18,16 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 #heroes{margin-top:10px;max-height:78vh;overflow:auto;display:grid;align-content:start}
 #heroes button{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;min-height:44px;padding:4px 8px;border-radius:6px}
 #heroes button:hover{background:var(--panel)}#heroes button[aria-current=true]{background:var(--ink);color:var(--deep)}
-#heroes img{width:44px;height:25px;object-fit:cover;border-radius:3px}#heroes small{color:var(--soft);font-size:14px}#heroes button[aria-current=true] small{color:inherit}
+#heroes .pic{width:44px;height:25px;border-radius:3px}#heroes img{width:44px;height:25px;object-fit:cover;border-radius:3px}#heroes small{color:var(--soft);font-size:14px}#heroes button[aria-current=true] small{color:inherit}
 #heroes .thin{color:var(--soft)}#heroes p{margin:14px 8px 4px;color:var(--soft);font-size:15px}
-.top{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.top img{width:128px;border-radius:6px}.top p{margin:4px 0 0;color:var(--soft)}
+.top{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.top .pic{width:128px;aspect-ratio:16/9;border-radius:6px}.top img{width:128px;border-radius:6px}.top p{margin:4px 0 0;color:var(--soft)}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 16px}.tabs button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px}
 .tabs .thin{border-style:dashed;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a04;font-weight:700}
 #note{margin:0}#note:not(:empty){margin-bottom:18px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
 section{border-top:1px solid var(--line);padding-block:22px}section>p{margin:0 0 12px;color:var(--soft);max-width:72ch}
 .row{display:grid;grid-template-columns:52px minmax(0,1fr) 172px 14px;gap:12px;align-items:center;padding:9px 0}
 .row+.row,.line+.line{border-top:1px solid var(--line)}
-.ico,.row .ico{position:relative;width:52px;height:38px;background:var(--panel);border-radius:4px;overflow:hidden;display:grid;place-items:center;font-size:13px;opacity:.95}.ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ico,.row .ico{position:relative;width:52px;height:38px;background:var(--panel);border-radius:4px;overflow:hidden;display:grid;place-items:center;font-size:13px;opacity:.95}.ico .pic{position:absolute;inset:0}.ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .row b{font-weight:700;font-size:18px}.row span{display:block;color:var(--soft);font-size:15px}
 .grade{font-size:15px;line-height:1.3}.grade>div{display:flex;gap:7px;align-items:center}.grade .word{color:var(--ink);font-weight:500}.pips{display:flex;gap:3px}li .pips{display:inline-flex;margin-right:7px}.pips i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink)}.pips i.on{background:var(--ink)}
 .row .also{color:var(--soft);font-size:15px;margin:0}.line>.also{margin:-4px 0 10px 64px;color:var(--soft);font-size:15px}.line>.also b{color:var(--ink);font-weight:500}
@@ -56,7 +56,7 @@ summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:n
 .how table{border-collapse:collapse;font-size:15px}.how td,.how th{padding:4px 11px 4px 0;text-align:start;font-weight:400;font-variant-numeric:tabular-nums}.how th{color:var(--soft)}a{color:var(--ink)}
 @media(max-width:1100px){#build .two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}#heroes{max-height:230px}.two{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.alts{padding-left:0}.line>.also{margin-left:64px}.alt{grid-template-columns:minmax(0,1fr) 150px}.alt .ci{grid-column:1}.alt.head :nth-child(n+3){display:none}.top img{width:96px}.row{grid-template-columns:52px minmax(0,1fr) 14px;gap:4px 12px}.row .grade{grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;gap:0 10px}.row .go{grid-column:3;grid-row:1}.glance dl{grid-template-columns:minmax(0,1fr);gap:4px}.glance dd{margin-bottom:8px}.next td,.next th{padding-right:10px}}
+@media(max-width:600px){.alts{padding-left:0}.line>.also{margin-left:64px}.alt{grid-template-columns:minmax(0,1fr) 150px}.alt .ci{grid-column:1}.alt.head :nth-child(n+3){display:none}.top img,.top .pic{width:96px}.row{grid-template-columns:52px minmax(0,1fr) 14px;gap:4px 12px}.row .grade{grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;gap:0 10px}.row .go{grid-column:3;grid-row:1}.glance dl{grid-template-columns:minmax(0,1fr);gap:4px}.glance dd{margin-bottom:8px}.next td,.next th{padding-right:10px}}
 </style></head><body>
 <a class="skip" href="#build">Skip to the build</a><header><div class="wrap"><h1>Dota Solved</h1><p id="lead"></p><p id="focus" hidden></p></div></header>
 <div class="wrap"><main><nav aria-label="Heroes"><input id="find" type="search" placeholder="Find a hero" aria-label="Find a hero"><div id="heroes"></div></nav><div><p id="note" role="status"></p><div id="build" tabindex="-1"></div></div></main></div>
@@ -67,7 +67,9 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#
 const pct=x=>Math.round(100*x)+'%',pts=x=>{const v=(100*x).toFixed(1);return v==='-0.0'||v==='0.0'?'0.0':(x>0?'+':'−')+v.replace('-','')},num=n=>n.toLocaleString('en');
 const date=t=>new Date(t*1000).toLocaleDateString('en',{day:'numeric',month:'short',timeZone:'UTC'}),games=n=>num(n)+(n===1?' game':' games');
 const ROLE={1:'Carry',2:'Mid',3:'Offlane',4:'Support',5:'Hard support'};
-const img=(dir,key)=>`<img loading="lazy" alt="" src="${CDN}${dir}/${esc(key)}.png" onerror="this.remove()">`;
+// Downloaded pictures are inside this page, one sheet per kind. Others come from Valve's server. Without either, initials show.
+const S=D.sheets??{};document.head.append(Object.assign(document.createElement('style'),{textContent:Object.entries(S).map(([k,s])=>`.pic.${k}{background:url(${s.src}) 0 0/${100*s.cols}% ${100*s.rows}% no-repeat}`).join('')}));
+const img=(dir,key)=>{const s=S[dir],n=s?.at[key],at=(i,all)=>all>1?100*i/(all-1)+'%':'0';return n!=null?`<b class="pic ${dir}" aria-hidden="true" style="background-position:${at(n%s.cols,s.cols)} ${at(Math.floor(n/s.cols),s.rows)}"></b>`:`<img loading="lazy" alt="" src="${CDN}${dir}/${esc(key)}.png" onerror="this.remove()">`};
 const KEEP='Keep your current artifact',item=k=>k==='keep'?KEEP:N.items[k]?.name??cap(String(k).replaceAll('_',' '));
 const icon=k=>k==='keep'?'<span></span>':`<span class="ico"><i aria-hidden="true">${esc(item(k).split(/[ -]/).filter(w=>/^[A-Z0-9]/.test(w)).map(w=>w[0]).join('').slice(0,3))}</i>${N.items[k]?img('items',k):''}</span>`; // a key without a name has no picture either
 const pips=(g,label)=>`<div class="pips" role="img" aria-label="${label}">${['low','medium','high'].map((x,i,a)=>`<i class="${i<=a.indexOf(g)?'on':''}"></i>`).join('')}</div>`;

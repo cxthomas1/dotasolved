@@ -7,7 +7,10 @@ Needs Python 3.11 or newer.
     pip install -r requirements.txt
     python -m dotasolved run
 
-Then open `site/index.html`. The first day on the free quota fetches about 2,700 matches in an hour. That fills
+Then open `site/index.html`. For a page that carries its own pictures, run `python -m dotasolved icons` once and
+`python -m dotasolved build` after it. The page is then one file that works anywhere, also on a phone.
+
+The first day on the free quota fetches about 2,700 matches in an hour. That fills
 most of the plan for five heroes and gives first items for about half of the others. The page needs 200 matches
 before it recommends anything.
 
