@@ -27,7 +27,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 section{border-top:1px solid var(--line);padding-block:22px}section>p{margin:0 0 12px;color:var(--soft);max-width:72ch}
 .row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0}
 .row+.row,details+details{border-top:1px solid var(--line)}
-.ico{width:52px;height:38px;background:var(--panel);border-radius:4px;overflow:hidden;display:block}.ico img{width:100%;height:100%;object-fit:cover;display:block}
+.ico,.row .ico{position:relative;width:52px;height:38px;background:var(--panel);border-radius:4px;overflow:hidden;display:grid;place-items:center;font-size:13px;opacity:.95}.ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .row b{font-weight:700;font-size:18px}.row span{display:block;color:var(--soft);font-size:15px}
 .grade{display:flex;gap:7px;align-items:center;white-space:nowrap;font-size:15px}.pips{display:flex;gap:3px}li .pips{display:inline-flex;margin-right:7px}.pips i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink)}.pips i.on{background:var(--ink)}
 summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}summary:hover b{text-decoration:underline;text-underline-offset:3px}
@@ -59,7 +59,7 @@ const date=t=>new Date(t*1000).toLocaleDateString('en',{day:'numeric',month:'sho
 const ROLE={1:'Carry',2:'Mid',3:'Offlane',4:'Support',5:'Hard support'};
 const img=(dir,key)=>`<img loading="lazy" alt="" src="${CDN}${dir}/${esc(key)}.png" onerror="this.remove()">`;
 const KEEP='Keep your current artifact',item=k=>k==='keep'?KEEP:N.items[k]?.name??cap(String(k).replaceAll('_',' '));
-const icon=k=>k==='keep'?'<span></span>':`<span class="ico">${N.items[k]?img('items',k):''}</span>`; // a key without a name has no picture either
+const icon=k=>k==='keep'?'<span></span>':`<span class="ico"><i aria-hidden="true">${esc(item(k).split(/[ -]/).filter(w=>/^[A-Z0-9]/.test(w)).map(w=>w[0]).join('').slice(0,3))}</i>${N.items[k]?img('items',k):''}</span>`; // a key without a name has no picture either
 const pips=(g,label)=>`<div class="pips" role="img" aria-label="${label}">${['low','medium','high'].map((x,i,a)=>`<i class="${i<=a.indexOf(g)?'on':''}"></i>`).join('')}</div>`;
 const grade=r=>`<div class="grade" title="${esc(cap(r.why))}"><span>${cap(r.grade)}</span>${pips(r.grade,r.grade+' confidence')}</div>`;
 // limit "games" with enough games means that every option was too rare to be told apart
@@ -92,11 +92,11 @@ function build(id,pos){
  if(all.length)s+=`<div class="tabs" role="group" aria-label="Position">${all.map(p=>`<button data-pos="${p}" class="${P[p]?'':'thin'}" aria-pressed="${p===pos}">${p} ${ROLE[p]} · ${num(split(id,p))}</button>`).join('')}</div>`;
  if(!b)return s+`<section><h3>Not enough data yet</h3><p>A position needs at least ${R.min_decisions} games before this page recommends anything.${D.check?'':' There are also too few matches so far to judge any choice.'}${pos?` ${esc(h.name)} has ${num(split(id,pos))} as ${ROLE[pos]}.`:''}</p></section>`;
  const st=b.start;
- s+=`<section><h3>Starting items</h3>${st.status==='ok'?`<p>What most starts have in common. It costs ${num(st.cost)} of the 600 gold.</p>${setRow(st.core)}${line(st,startName,icon(st.core[0]))}${st.added.length?`<p>What players with this start add with the rest:</p>${usage(st.added,o=>pct(o.share)+' · '+games(o.n))}`:''}`:none('Starting items',st)}</section>`;
- s+=`<section><h3>Item order</h3><p>Each step only looks at games that already own the items above it. Games that ended before the item was finished count by the parts already bought. The minutes come from finished items. Open a step to compare the alternatives.</p>`;
+ s+=`<section><h3>Starting items</h3>${st.status==='ok'?`<p>The most common combination. It costs ${num(st.cost)} of the 600 gold, and full starts vary too much to judge one by one.</p>${setRow(st.core)}${line(st,startName,icon(st.core[0]),'',b.games>st.n?`${num(b.games-st.n)} more ${b.games-st.n===1?'game is':'games are'} left out: the log shows more than 600 gold of items, so something was sold back.`:'')}${st.added.length?`<p>What players with this start add with the rest:</p>${usage(st.added,o=>pct(o.share)+' · '+games(o.n))}`:''}`:none('Starting items',st)}</section>`;
+ s+=`<section><h3>Item order</h3><p>Each numbered step only looks at games that already own the numbered items above it. Games that ended before the item was finished count by the parts already bought. The minutes come from finished items. Open a step to compare the alternatives.</p>`;
+ s+=b.boots.status==='ok'?line(b.boots,item,icon(b.boots.pick),`Boots, around ${Math.round(b.boots.when.med)} min (${Math.round(b.boots.when.q1)} to ${Math.round(b.boots.when.q3)}) · `):none('Boots',b.boots);
  b.slots.forEach((r,i)=>{s+=r.status==='ok'?line(r,item,icon(r.pick),`Item ${i+1}, around ${Math.round(r.when.med)} min (${Math.round(r.when.q1)} to ${Math.round(r.when.q3)}) · `,unfinished(r)):none('Item '+(i+1),r)});
  if(b.slots.at(-1)?.status!=='none')s+=`<p class="no">${b.slots.length?'Later items':'Big items'}: not enough data. Too few games share the same path.</p>`;
- s+=(b.boots.status==='ok'?line(b.boots,item,icon(b.boots.pick),'Boots · '):none('Boots',b.boots));
  if(b.early.length)s+=`<p style="margin-top:14px">Small items bought by minute 15:</p>${usage(b.early,o=>`${pct(o.share)} · ${Math.round(o.med)}&nbsp;min`)}`;
  if(b.other.length)s+=`<p style="margin-top:14px">Other big items, share of the ${num(b.other_n)} games that lasted 30 minutes or more. This is how often they are bought, not how good they are:</p>${usage(b.other,o=>`${pct(o.share)} · ${Math.round(o.med)}&nbsp;min`)}`;
  s+='</section>';

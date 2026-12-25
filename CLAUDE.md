@@ -68,7 +68,7 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
 
 1. **Decision, not item.** Each choice is scored from the moment it opens: the previous big item for item N,
    5:00 for the first, plain boots for boots, the level for a talent, the craft for a neutral item, 0:00 for
-   starting items.
+   starting items. Whole starting sets are too varied to judge, so the common core is compared with every other start.
 2. **Residual = result minus P(win) at that moment.** This corrects for game length and gold lead at once.
    The model is cross-fitted by match and never sees later game state.
 3. **Unfinished items count.** If the game ended first, the parts bought show what was being built.

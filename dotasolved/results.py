@@ -72,11 +72,14 @@ def hero_position(e: Engine, key, path) -> dict:
     late = [r for r in rows if r.g.dur >= 1800]
     other = inclusion(late, lambda k: cls.get(k) == "major" and k not in core, floor=0.08)[:10]
     m1 = e.recommend(("max1", h, pos))
+    boots = slim(e.recommend(("boots", h, pos)))
+    if boots["status"] == "ok":
+        boots["when"] = minutes([t for r in rows for t, k in r.buys if k == boots["pick"]])
     return {
         "games": len(rows), "wins": int(sum(r.win for r in rows)), "players": len({r.who for r in rows}),
         "start": start_data(e, key, rows),
         "early": inclusion(rows, lambda k: cls.get(k) == "early" and k not in BOOTS, 900),
-        "boots": slim(e.recommend(("boots", h, pos))),
+        "boots": boots,
         "slots": slots, "other": other, "other_n": len(late),
         "max1": slim(m1), "skills": skill_order(rows, m1.get("pick") if m1["status"] == "ok" else None),
         "talents": [slim(e.recommend(("talent", h, pos, t))) for t in (1, 2, 3, 4)],
