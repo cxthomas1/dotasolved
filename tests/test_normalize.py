@@ -37,6 +37,8 @@ def test_clock_is_shifted_only_when_it_runs_past_the_end(match):
         for e in p["purchase_log"]:
             e["time"] += 90
     assert clock_offset(match) == 90
+    match["players"][0]["purchase_log"][0]["time"] = -30  # bought before the horn, so the clock is right
+    assert clock_offset(match) == 0
 
 
 def test_stacks_renames_and_paired_abilities(match):
@@ -85,5 +87,5 @@ def test_xp_table_is_the_current_patch():
 
 
 def test_level_times_interpolate():
-    t = level_times([0, 250, 1200, 1300], [0, 60, 120, 180], 0, 4)
+    t = level_times([0, 250, 1200, 1300], [0, 60, 120, 180], 0, 4, 200)
     assert t[0] == 0 and t[1] == 60 and 60 < t[2] < 120 and t[3] == 120 and t[4] is None

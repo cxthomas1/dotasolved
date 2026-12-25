@@ -4,6 +4,7 @@ from __future__ import annotations
 import gzip
 import json
 import sqlite3
+from collections import Counter
 from pathlib import Path
 
 
@@ -32,6 +33,10 @@ class Store:
         """Listed matches not fetched yet: (id, hero ids, day)."""
         return [(i, json.loads(h), s // 86400) for i, h, s in
                 self.db.execute("SELECT id, heroes, start FROM matches WHERE status IS NULL ORDER BY id")]
+
+    def fetched_days(self) -> Counter:
+        """Matches fetched so far per day."""
+        return Counter(dict(self.db.execute("SELECT start / 86400, COUNT(*) FROM matches WHERE status IS NOT NULL GROUP BY 1")))
 
     def forget_records(self) -> None:
         """Forget what became of fetched matches. The raw responses stay in the cache."""

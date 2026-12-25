@@ -107,6 +107,13 @@ def test_matches_come_from_every_listed_day(crawl):
     assert set(days) == {0, 1} and min(days.values()) >= 8
 
 
+def test_a_day_listed_late_catches_up():
+    listed = [(d * 1000 + i, [1], d) for d in range(4) for i in range(100)]
+    p = opendota.Picker(listed, Counter(), Counter({0: 60, 1: 60, 2: 60}))
+    days = Counter(p.next({1: 500}) // 1000 for _ in range(60))
+    assert days[3] > 25 and max(days[d] for d in range(3)) - min(days[d] for d in range(3)) <= 1
+
+
 def test_an_odd_match_does_not_stop_this_run_or_the_next(crawl, monkeypatch):
     make, _ = crawl
     c, store = make(per_day=10_000)

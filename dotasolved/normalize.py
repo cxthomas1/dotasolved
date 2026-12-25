@@ -6,8 +6,9 @@ from functools import lru_cache
 from . import config
 from .constants import load
 
-VERSION = 2  # raise this when records change; stored matches are then read again from the cache
+VERSION = 3  # raise this when records change; stored matches are then read again from the cache
 
+MAX_JUMP = 15_000  # gold in one minute; real games stay under 12,000
 BASE_CHARGES = {"tango": 3}  # one tango purchase gives three; every other item starts at one
 RENAMED = {"guardian_shell": "defiant_shell"}  # OpenDota's name in the craft log: name everywhere else
 # One ability that is logged under a second id while the hero is in another form.
@@ -30,15 +31,19 @@ def clock_offset(match: dict) -> int:
     """Seconds to subtract so that 0 is the horn.
 
     Nearly every parse counts from the horn. One that counts from the start of the pre-game period
-    runs on past the length of the match.
+    runs on past the length of the match and has no purchase before 0. One item bought after the end is
+    no sign of that.
     """
+    if any(e["time"] < 0 for p in match["players"] for e in p.get("purchase_log") or []):
+        return 0
     last = max([e["time"] for p in match["players"] for e in p.get("purchase_log") or []]
                + (match["players"][0].get("times") or [])[-1:], default=0)
     return (match.get("pre_game_duration") or 90) if last > match["duration"] + 30 else 0
 
 
-def level_times(xp_t: list, times: list, offset: int, max_level: int) -> list[int | None]:
-    """Second at which each level 1..30 was reached, interpolated between minute samples."""
+def level_times(xp_t: list, times: list, offset: int, max_level: int, end: int) -> list[int | None]:
+    """Second at which each level 1..30 was reached, interpolated between minute samples. A level reached
+    after the last sample gets the end of the match."""
     table, out = load()["xp"], []
     for lvl, need in enumerate(table, 1):
         t = None
@@ -50,6 +55,7 @@ def level_times(xp_t: list, times: list, offset: int, max_level: int) -> list[in
                     t = max(0, int(t - offset)) if need else 0
                     break
                 prev_x, prev_t = x, tt
+            t = end if t is None else t
         out.append(t)
     return out
 
@@ -100,6 +106,8 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
         raise Skip("not parsed")
     if any(not p.get("gold_t") or None in p["gold_t"] for p in players) or None in m["radiant_gold_adv"]:
         raise Skip("no gold data")
+    if any(b - a > MAX_JUMP for p in players for a, b in zip(p["gold_t"], p["gold_t"][1:])):
+        raise Skip("impossible gold")
     offset = clock_offset(m)
     same = same_ability()
     items = load()["items"]
@@ -115,7 +123,7 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
             raise Skip("no position")
         buys = []
         for e in p["purchase_log"]:
-            if e["key"] in items:  # a stack bought at once is one entry with its charges
+            if e["key"] in items and e["time"] - offset <= m["duration"]:  # a stack bought at once is one entry with its charges
                 copies = max(int(e.get("charges") or 0) // BASE_CHARGES.get(e["key"], 1), 1)
                 buys += [[e["time"] - offset, items[e["key"]]["id"]]] * copies
         out.append({
@@ -126,7 +134,7 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
             "neutral": [[e["time"] - offset, RENAMED.get(e.get("item_neutral"), e.get("item_neutral")), e.get("item_neutral_enhancement")]
                         for e in (p.get("neutral_item_history") or [])],
         })
-        out[-1]["lvl_t"] = level_times(out[-1]["xp"], times, offset, out[-1]["lvl"])
+        out[-1]["lvl_t"] = level_times(out[-1]["xp"], times, offset, out[-1]["lvl"], m["duration"])
     return {"id": m["match_id"], "start": m["start_time"], "dur": m["duration"], "win": int(bool(m["radiant_win"])),
             "rank": listed_rank, "t": [t - offset for t in times],
             "gadv": m["radiant_gold_adv"], "xadv": m.get("radiant_xp_adv") or [0] * len(m["radiant_gold_adv"]),

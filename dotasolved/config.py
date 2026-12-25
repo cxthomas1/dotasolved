@@ -21,12 +21,16 @@ MIN_DURATION = 600      # seconds; shorter games are remakes and early abandons
 
 # --- what counts as an answer -----------------------------------------------
 POSITION_SHARE = 0.10   # a position is "commonly played" from this share of the hero's games
+MIN_MATCHES = 200       # below this no verdicts at all
 MIN_DECISIONS = 100     # games that reached the decision; below this: not enough data
 MIN_PICKS = 30          # games with the recommended option; below this: not enough data
 MIN_PLAYERS = 10        # different players behind the recommended option; below this: not enough data
 MIN_OPTION = 15         # options seen fewer times are pooled into "other"
 SWITCH_PROB = 0.90      # needed to recommend something other than the most common pick
 HIGH_PROB = 0.95        # needed against every alternative for "high". At 0.90, luck alone passes too often
+MUCH = 0.05             # "no alternative is much better": the games rule out a gain of 5 points
+TREND_Z = 3.5           # an option whose popularity moves by more than luck during the patch
+TREND_DAYS = 7          # then the common pick is what players took in the last days
 CRED = 0.90             # width of the credible intervals shown
 TARGET_GAMES = 500      # matches wanted per hero
 FOCUS_GAMES = 1000      # and for the focus heroes

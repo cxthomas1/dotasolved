@@ -19,6 +19,7 @@ REGISTRY = "https://registry.npmjs.org/dotaconstants/latest"
 STANDALONE = {"blink", "ghost", "aghanims_shard"}
 EARLY = {"bottle", "infused_raindrop"}  # finished items without parts
 MAJOR = {"moon_shard"}                 # tagged as a consumable
+EXTRAS = {"aghanims_shard", "ultimate_scepter_2", "moon_shard"}  # used up at once: no slot, bought beside the build
 BOOTS = {"power_treads", "phase_boots", "arcane_boots", "tranquil_boots", "travel_boots"}
 MAJOR_COST = 1700  # finished items from this price are build slots; cheaper ones are "early items"
 

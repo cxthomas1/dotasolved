@@ -9,6 +9,7 @@ from . import config
 from .constants import load
 from .results import collect
 
+ABILITY_KEYS = ("id", "pick", "common", "order", "first", "rival", "or", "now", "before")
 TEMPLATE = Path(__file__).with_name("page.html")
 
 
@@ -19,19 +20,20 @@ def names(data: dict) -> dict:
     def walk(x):
         if isinstance(x, dict):
             for k, v in x.items():
-                if k in ("id", "pick", "common", "order", "first", "core"):
+                if k in ABILITY_KEYS:
                     for one in v if isinstance(v, (list, tuple)) else [v]:
-                        if isinstance(one, str) and one in c["items"]:
-                            items[one] = {"name": c["items"][one]["name"], "cost": c["items"][one]["cost"]}
-                        elif isinstance(one, str) and one.startswith("enhancement_"):
-                            items[one] = {"name": one[12:].replace("_", " ").capitalize(), "cost": 0}
-                        elif isinstance(one, int) and str(one) in c["abilities"]:
+                        if isinstance(one, int) and str(one) in c["abilities"]:
                             abilities[one] = c["abilities"][str(one)]
-                else:
-                    walk(v)
+                walk(v)
         elif isinstance(x, (list, tuple)):
             for v in x:
                 walk(v)
+        elif isinstance(x, str):
+            for one in x.split(","):  # a start is several items in one name
+                if one in c["items"]:
+                    items[one] = {"name": c["items"][one]["name"], "cost": c["items"][one]["cost"]}
+                elif one.startswith("enhancement_"):
+                    items[one] = {"name": one[12:].replace("_", " ").capitalize(), "cost": 0}
     walk(data["heroes"])
     heroes = {i: {"key": h["key"], "name": h["name"], "attr": h["attr"], "talents": h["talents"]} for i, h in c["heroes"].items()}
     return {"items": items, "abilities": abilities, "heroes": heroes}

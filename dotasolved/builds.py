@@ -6,118 +6,29 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from . import config
-from .baseline import Baseline, Game
-from .constants import BOOTS, item_class, load
-from .shrink import Decision, Fit, fit_family
+from .baseline import Baseline
+from .constants import load
+from .games import (Game, Row, first_boots, first_maxed, intended, intended_boots, maxed, start_cores, start_items)
+from .shrink import Decision, Fit, fit_family, phi
 
 FIRST_ITEM_FROM = 300     # the first big item is judged from 5:00
-SAME_TRIP = 60            # a part finished this shortly before its upgrade was bought together with it
 SLOTS = 8
-SET_BUDGET = 600          # starting gold
 TIER_FROM = {1: 0, 2: 15 * 60, 3: 30 * 60, 4: 50 * 60}  # neutral tiers since 7.42
-OTHER = "other"
-CORE, DIFFER = "core", "differ"  # starting items: has the common core, or starts another way
-CORE_SHARE = 1 / 3
+OTHER = "other"           # options too rare to tell apart
+DIFFER = "differ"         # starts that fit none of the common cores: compared, never recommended
 KEEP = "keep"             # neutral items: keep the old artifact, take only a new enchantment
 TAKE = 3                  # each artifact is offered in one game of three
-ATTRIBUTES = 730
-SPREAD = 0.015            # item-wide averages rarely differ by more than about 3 points
+SHARED = ("item", "artifact", "enchant")  # kinds where an item's effect is partly common to all heroes
+SECOND = {"item": "item_done", "boots": "boots_done", "max1": "max1_done", "max2": "max2_done"}
+DAY = 86400
 
 
-class Row:
-    """One hero in one match."""
-    __slots__ = ("g", "i", "p", "hero", "pos", "win", "who", "majors", "buys")
-
-    def __init__(self, g: Game, i: int, names: dict):
-        p = g.rec["players"][i]
-        self.g, self.i, self.p, self.hero, self.pos = g, i, p, p["h"], p["pos"]
-        self.win = float(g.win == p["rad"])
-        self.who = p["acc"] or f"anon{g.id}"
-        self.buys = [(t, names[k]) for t, k in p["buys"] if k in names]
-        self.majors = major_items(self.buys)
+def kind(family: str) -> str:
+    return family.rstrip("0123456789")
 
 
-def major_items(buys: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    """Finished big items in order, first copy only. A finished part (Yasha) is its own step and the
-    upgrade (Manta) the next one. Naming the first step after a later purchase would label it by how well
-    the game went on, and that alone makes upgrades look good."""
-    cls, items = item_class(), load()["items"]
-    seen, out = set(), []
-    for t, k in buys:
-        if cls.get(k) == "major" and k not in seen:
-            seen.add(k); out.append((t, k))
-    drop = set()
-    for t, k in out:
-        for t2, k2 in out:
-            if k2 != k and k in items[k2]["parts"] and 0 <= t2 - t <= SAME_TRIP:
-                drop.add(k)
-    return [(t, k) for t, k in out if k not in drop]
-
-
-def base_parts(k: str, depth=0) -> Counter:
-    parts = load()["items"].get(k, {}).get("parts") or []
-    if not parts or depth > 4:
-        return Counter([k])
-    return sum((base_parts(x, depth + 1) for x in parts), Counter())
-
-
-def intended(row: Row, after: int, options: list[str]) -> str | None:
-    """What an unfinished game was building towards, from the parts bought since the last item.
-
-    Without this, only games that lasted long enough to finish the item would count, which
-    flatters expensive items.
-    """
-    items = load()["items"]
-    have = Counter(k for t, k in row.buys if t > after)
-    best, score = None, 0
-    for o in options:
-        got = sum(items[k]["cost"] * min(n, have[k]) for k, n in base_parts(o).items() if k in items and items[k]["cost"] >= 400)
-        if got > score:
-            best, score = o, got
-        elif got == score:
-            best = None if got else best  # ambiguous parts say nothing
-    return best if best and score >= 0.25 * items[best]["cost"] else None
-
-
-def used_up(buys: list[tuple[int, str]]) -> set[str]:
-    """Items that later became part of another item in the same game. For descriptive lists only."""
-    items, out = load()["items"], set()
-    for t, k in buys:
-        if any(t2 >= t and k in items[k2]["parts"] for t2, k2 in buys if k2 != k):
-            out.add(k)
-    return out
-
-
-def ability_points(r: Row) -> list[int]:
-    """Ability levels in the order taken, without talents and attributes."""
-    tal = {t["id"] for t in load()["heroes"][str(r.hero)]["talents"]} | {ATTRIBUTES}
-    return [s for s in r.p["skills"] if s not in tal]
-
-
-def common_core(sets: list[tuple[str, ...]]) -> Counter:
-    """The items most starts share: add the most common next item while a third of all games still fit.
-    Whole sets differ by a branch or a ward, so nearly every exact set is too rare to judge."""
-    core, pool = Counter(), [Counter(s) for s in sets]
-    while pool:
-        more = Counter(k for s in pool for k in s if s[k] > core[k])
-        if not more:
-            break
-        k, n = max(more.items(), key=lambda x: (x[1], x[0]))
-        if n < CORE_SHARE * len(sets):
-            break
-        core[k] += 1
-        pool = [s for s in pool if s[k] >= core[k]]
-    return core
-
-
-def first_maxed(r: Row) -> tuple[int, int] | None:
-    """(ability, points spent by then) for the first ability to reach level 4, if by the tenth point."""
-    got = Counter()
-    for n, a in enumerate(ability_points(r)[:10], 1):
-        got[a] += 1
-        if got[a] == 4:
-            return a, n
-    return None
+def is_finish(family: str) -> bool:
+    return kind(family).endswith("_done")
 
 
 class Engine:
@@ -132,11 +43,15 @@ class Engine:
                 r = Row(g, i, self.names)
                 self.rows[(r.hero, r.pos)].append(r)
         self.tier_of = self._neutral_tiers()
+        self.start = {g.id: g.rec["start"] for g in self.games}
+        self.last = max(self.start.values(), default=0)
         self.decisions: dict[str, list[Decision]] = defaultdict(list)
+        self.at: dict[tuple, Decision] = {}
         self.fits: dict[tuple, Fit] = {}
-        self.weights: dict[str, np.ndarray] = {}  # how much options differ, per family
+        self.learned: dict[str, np.ndarray] = {}  # how much options differ, per family
         self.asked: Counter = Counter()  # games behind each decision, also when too few to fit
-        self.core: dict[tuple, Counter] = {}  # common starting items per hero and position
+        self.trend: dict[tuple, dict] = {}
+        self.slot_info: dict[tuple, list] = defaultdict(list)
         self.skill = self._player_sd()
 
     # --- building decisions -------------------------------------------------
@@ -155,18 +70,16 @@ class Engine:
 
     def add(self, d: Decision | None):
         if d is not None:
-            self.decisions[d.family].append(d)
+            self.decisions[d.family].append(d); self.at[d.key] = d
+            if d.key[0] in SECOND:
+                self._watch_trend(d)
         return d
 
-    def fit(self, family: str, pooled_prior: bool = False):
-        ds = self.decisions[family]
-        if pooled_prior:
-            self._pool(ds)
-        fits, w = fit_family(ds)
-        for d, f in zip(ds, fits):
-            self.fits[d.key] = f
-        self.weights[family] = w
-        return w
+    def fit(self, *families: str):
+        for family in families:
+            ds = self.decisions[family]
+            fits, self.learned[family] = fit_family(ds, shared=kind(family).removesuffix("_done") in SHARED)
+            self.fits |= {d.key: f for d, f in zip(ds, fits)}
 
     def _player_sd(self) -> float:
         """How much players' strength varies beyond the model: the covariance of one player's results."""
@@ -180,22 +93,29 @@ class Engine:
         pairs = sum(len(v) * (len(v) - 1) for v in by.values())
         return float(np.sqrt(np.clip(both / pairs if pairs >= 200 else 0.01, 0.05 ** 2, 0.15 ** 2)))
 
-    @staticmethod
-    def _pool(ds: list[Decision]):
-        """Prior for an item on one hero: how it did for the other heroes in the same position."""
-        total, own = defaultdict(lambda: np.zeros(3)), defaultdict(lambda: np.zeros(3))
-        for d in ds:
-            centre = d.resid.mean()
-            for l in set(d.label) - {OTHER}:
-                m = np.array([x == l for x in d.label])
-                part = np.array([(d.resid[m] - centre).sum(), (d.chance[m] * (1 - d.chance[m])).sum(), m.sum()])
-                total[(d.key[2], l)] += part
-                own[(d.key[1], d.key[2], l)] += part  # all tiers of this hero, which share games
-        for d in ds:
-            for l in set(d.label) - {OTHER}:
-                s, var, n = total[(d.key[2], l)] - own[(d.key[1], d.key[2], l)]
-                k = SPREAD ** 2 / (SPREAD ** 2 + var / n ** 2) if n >= 1 and var > 0 else 0.0
-                d.prior[l] = (k * s / max(n, 1), SPREAD ** 2 * (1 - k))
+    def _watch_trend(self, d: Decision):
+        """Do players move from one option to another during the patch? Then the common pick is what they
+        take now. The win comparison still uses all games: a week alone is too few."""
+        t = np.array([self.start[m] for m in d.match]) / DAY
+        lab = np.array([str(l) for l in d.label])
+        now = t > self.last / DAY - config.TREND_DAYS
+        if now.sum() < config.MIN_PICKS or t.std() == 0:
+            return
+        named = {str(l): l for l in d.label if l not in (OTHER, KEEP, DIFFER)}
+        z = {}
+        for s in named:
+            y = lab == s
+            if y.mean() < 1:
+                z[s] = ((t - t.mean()) * (y - y.mean())).sum() / (t.std() * np.sqrt(y.mean() * (1 - y.mean()) * len(y)))
+        if not z or max(map(abs, z.values())) < config.TREND_Z:
+            return
+        early = t < np.median(t)
+        share = lambda m: {named[s]: float((lab[m] == s).mean()) for s in named}
+        recent, before = share(now), share(early)
+        new, old = max(recent, key=recent.get), max(before, key=before.get)
+        if new != old:
+            self.trend[d.key] = {"now": new, "before": old, "n": int(now.sum()), "days": config.TREND_DAYS,
+                                 "recent": recent, "early": before}
 
     # --- each part of a build -----------------------------------------------
     def _neutral_tiers(self) -> dict[str, int]:
@@ -206,22 +126,8 @@ class Engine:
                 for t, k, _ in p["neutral"]:
                     if k:
                         times[k].append(t)
-        out = {}
-        for k, ts in times.items():
-            if len(ts) >= 10:
-                early = np.percentile(ts, 3)
-                out[k] = max(tier for tier, start in TIER_FROM.items() if early >= start - 5)
-        return out
-
-    def start_items(self, r: Row) -> tuple[str, ...] | None:
-        """What the player owned at the horn. None if the log misses it, or shows more than the gold
-        allows because something was sold back."""
-        items = load()["items"]
-        got = Counter(k for t, k in r.buys if t < 0 and k != "tpscroll")
-        for k, n in list(got.items()):
-            got -= Counter({x: c * n for x, c in Counter(items[k]["parts"]).items()})
-        cost = sum(items[k]["cost"] * n for k, n in got.items())
-        return tuple(sorted(got.elements())) if 0 < cost <= SET_BUDGET else None
+        return {k: max(tier for tier, start in TIER_FROM.items() if np.percentile(ts, 3) >= start - 5)
+                for k, ts in times.items() if len(ts) >= 10}
 
     def tier(self, t: int, artifact: str | None) -> int | None:
         """Tier of a craft. One that keeps the old artifact has only its time to go by."""
@@ -239,10 +145,9 @@ class Engine:
         """Decisions that do not depend on an earlier recommendation."""
         for h, pos in keys:
             rows = self.rows[(h, pos)]
-            sets = [(r, s) for r in rows if (s := self.start_items(r))]
-            core = self.core[(h, pos)] = common_core([s for _, s in sets])
-            self.add(self.decision(("start", h, pos), "start",
-                                   [(r, CORE if core and Counter(s) >= core else DIFFER, 0) for r, s in sets]))
+            sets = [(r, s) for r in rows if (s := start_items(r))]
+            cores = start_cores([s for _, s in sets], config.MIN_PICKS)
+            self.add(self.decision(("start", h, pos), "start", [(r, c or DIFFER, 0) for (r, _), c in zip(sets, cores)]))
             self._boots(h, pos, rows)
             tal = {t["id"]: t for t in load()["heroes"][str(h)]["talents"]}
             for tier, lvl in ((1, 10), (2, 15), (3, 20), (4, 25)):
@@ -261,180 +166,189 @@ class Engine:
                         art.append((r, first[1] or KEEP, first[0])); enc.append((r, first[2], first[0]))
                 self.add(self.decision(("artifact", h, pos, tier), "artifact", art))
                 self.add(self.decision(("enchant", h, pos, tier), "enchant", enc))
-            maxed = [(r, m, r.p["lvl_t"]) for r in rows if (m := first_maxed(r))]
-            self.add(self.decision(("max1", h, pos), "skill", [(r, m[0], lv[3]) for r, m, lv in maxed if lv[m[1] - 1] is not None]))
-            self.add(self.decision(("max1_done", h, pos), "skill_done",
-                                   [(r, m[0], lv[m[1] - 1]) for r, m, lv in maxed if lv[m[1] - 1] is not None]))
-        for fam in ("start", "boots", "boots_done", "talent", "skill", "skill_done"):
-            self.fit(fam)
-        for fam in ("artifact", "enchant"):
-            self.fit(fam, pooled_prior=True)
+            self._max("max1", h, pos, [(r, m[0], 4, m[1]) for r in rows if (m := first_maxed(r))])
+        self.fit("start", "boots", "boots_done", "talent", "artifact", "enchant", "max1", "max1_done")
+        for h, pos in keys:
+            first = self.recommend(("max1", h, pos)).get("pick")
+            order = [(r, m) for r in self.rows[(h, pos)] if len(m := maxed(r)) >= 2 and m[0][0] == first]
+            self._max("max2", h, pos, [(r, m[1][0], m[0][1], m[1][1]) for r, m in order])
+        self.fit("max2", "max2_done")
+
+    def _max(self, name, h, pos, picks):
+        """picks: (row, ability, points spent when the choice opened, points when it was maxed)"""
+        ok = [(r, a, r.p["lvl_t"][o - 1], r.p["lvl_t"][d - 1]) for r, a, o, d in picks if r.p["lvl_t"][d - 1] is not None]
+        self.add(self.decision((name, h, pos), name, [(r, a, t) for r, a, t, _ in ok]))
+        self.add(self.decision((name + "_done", h, pos), name + "_done", [(r, a, t) for r, a, _, t in ok]))
 
     def _boots(self, h, pos, rows):
         """Which boots, from the moment plain boots are bought (or 5:00) and from the finish."""
         done, pending = [], []
         for r in rows:
             plain = next((t for t, k in r.buys if k == "boots"), FIRST_ITEM_FROM)
-            first = next(((t, k) for t, k in r.buys if k in BOOTS), None)
-            if first:
+            if first := first_boots(r):
                 done.append((r, first[1], min(plain, first[0]), first[0]))
             elif r.g.dur > plain:
                 pending.append((r, plain))
         options = [o for o, n in Counter(o for _, o, _, _ in done).items() if n >= config.MIN_OPTION]
         self.add(self.decision(("boots", h, pos), "boots", [(r, o, t) for r, o, t, _ in done]
-                               + [(r, intended(r, t, options), t) for r, t in pending]))
+                               + [(r, intended_boots(r, t, options), t) for r, t in pending]))
         self.add(self.decision(("boots_done", h, pos), "boots_done", [(r, o, t) for r, o, _, t in done]))
 
+    def _step(self, key, slot, have):
+        """Games at item step `slot`. From step 3 on, one earlier item may differ from the build: asking for
+        the exact set would throw most games away. A next item that is already in the build is no answer."""
+        done, pending = [], []
+        for r in self.rows[key]:
+            m = r.majors
+            owned = {k for _, k in m[:slot - 1]}
+            if len(owned) < slot - 1 or len(owned & have) < slot - 1 - (slot >= 3):
+                continue
+            since = m[slot - 2][0] if slot > 1 else FIRST_ITEM_FROM
+            if len(m) >= slot:
+                t, k = m[slot - 1]
+                if k not in have:
+                    done.append((r, k, min(since, t), t))
+            elif r.g.dur > since:
+                pending.append((r, since))
+        return done, pending
+
     def item_order(self, keys):
-        """Walk down the build: each slot only looks at games that already own the slots above it."""
-        path = {k: [] for k in keys}
-        alive = set(keys)
+        """Walk down the build while players agree. At a split the page shows the options, and the walk ends:
+        what follows a minority pick is not a build."""
+        path, alive = {k: [] for k in keys}, set(keys)
         for slot in range(1, SLOTS + 1):
             made = {}
             for key in sorted(alive):
-                h, pos = key
-                have, picks, done = set(path[key]), [], []
-                pending = []
-                for r in self.rows[key]:
-                    m = r.majors
-                    if {k for _, k in m[:slot - 1]} != have or len(m) < slot - 1:
-                        continue
-                    since = m[slot - 2][0] if slot > 1 else FIRST_ITEM_FROM
-                    if len(m) >= slot:
-                        since = min(since, m[slot - 1][0])
-                        picks.append((r, m[slot - 1][1], since)); done.append((r, m[slot - 1][1], m[slot - 1][0]))
-                    elif r.g.dur > since:
-                        pending.append((r, since))
-                options = [o for o, n in Counter(o for _, o, _ in picks).items() if n >= config.MIN_OPTION]
+                have = set(path[key])
+                done, pending = self._step(key, slot, have)
+                options = [o for o, n in Counter(o for _, o, _, _ in done).items() if n >= config.MIN_OPTION]
                 guessed = [(r, intended(r, t, options), t) for r, t in pending]
-                d = self.add(self.decision(("item", h, pos, slot), f"item{slot}", picks + guessed))
+                d = self.add(self.decision(("item", *key, slot), f"item{slot}", [(r, o, t) for r, o, t, _ in done] + guessed))
                 if d:
-                    self.add(self.decision(("item_done", h, pos, slot), f"item_done{slot}", done))
-                    made[key] = dict(reached=len(picks) + len(pending), finished=len(picks),
-                                     guessed=sum(o is not None for _, o, _ in guessed), picks=done)
-            self.fit(f"item{slot}", pooled_prior=True)
-            self.fit(f"item_done{slot}", pooled_prior=True)
-            for key in list(alive):
+                    self.add(self.decision(("item_done", *key, slot), f"item_done{slot}", [(r, o, t) for r, o, _, t in done]))
+                    made[key] = dict(reached=len(done) + len(pending), finished=len(done),
+                                     guessed=sum(o is not None for _, o, _ in guessed), picks=[(o, t) for _, o, _, t in done])
+            if not made:
+                break
+            self.fit(f"item{slot}", f"item_done{slot}")
+            for key in sorted(alive):
                 rec = self.recommend(("item", *key, slot)) if key in made else None
-                if not rec or rec["status"] != "ok":
+                if rec:
+                    self.slot_info[key].append((made[key], rec))
+                if not rec or rec["status"] != "ok" or rec["split"]:
                     alive.discard(key)
-                    if rec:
-                        path[key].append(None); self.slot_info[key].append((made[key], rec))
-                    continue
-                path[key].append(rec["pick"]); self.slot_info[key].append((made[key], rec))
+                else:
+                    path[key].append(rec["pick"])
         return path
 
     # --- verdicts -----------------------------------------------------------
-    SECOND = {"item": "item_done", "boots": "boots_done", "max1": "max1_done"}
+    def judge(self, key) -> dict:
+        """Take the most common pick unless another is better with 90% probability; then say how sure we are.
 
-    def recommend(self, key) -> dict:
-        """Take the most common pick unless another is better with 90% probability; then grade it.
-
-        Items, boots and max-first are scored twice. From when the choice opened, which includes the cost
-        of saving up but is fooled when players change plan because of how the game goes. And from when it
-        was finished, which cannot be fooled that way but ignores the saving. Every claim needs both.
+        Items, boots and maxing are scored twice. From when the choice opened, which includes the cost of
+        saving up but is fooled when players change plan because of how the game goes. And from when it was
+        finished, which cannot be fooled that way but ignores the saving. Every claim needs both.
         """
-        if key[0] == "start":
-            return self._start(key)
-        f, two = self.fits.get(key), key[0] in self.SECOND
-        g = self.fits.get((self.SECOND[key[0]], *key[1:])) if two else None
+        f, two = self.fits.get(key), key[0] in SECOND
+        g = self.fits.get((SECOND[key[0]], *key[1:])) if two else None
         none = {"status": "none", "n": self.asked[key] if f is None else int(f.n.sum()), "limit": "games"}
-        if f is None:
+        if f is None or none["n"] < config.MIN_DECISIONS:
             return none
-        real = [i for i, l in enumerate(f.labels) if l not in (OTHER, KEEP)]
-        total = int(f.n.sum())
-        if total < config.MIN_DECISIONS:
-            return none
-        if not real:
-            return none | {"limit": "picks"}
-        common = max(real, key=lambda i: f.n[i])
-        if f.n[common] < config.MIN_PICKS:
-            return none | {"limit": "picks"}
-        if f.players[common] < config.MIN_PLAYERS:
+        named = [i for i, l in enumerate(f.labels) if l not in (OTHER, KEEP)]
+        can = [i for i in named if f.labels[i] != DIFFER]
+        enough = lambda i: f.n[i] >= config.MIN_PICKS and f.players[i] >= config.MIN_PLAYERS
+        if not can or max(f.n[i] for i in can) < config.MIN_PICKS:
+            keep = int(f.n[f.labels.index(KEEP)]) if KEEP in f.labels else 0
+            return none | {"limit": "picks", "keep": keep, "keep_leads": keep > max([f.n[i] for i in can], default=0)}
+        trend = self.trend.get(key)
+        common = max(can, key=lambda i: f.n[i])
+        if trend and trend["now"] in f.labels and enough(f.labels.index(trend["now"])):
+            common = f.labels.index(trend["now"])
+        if not enough(common):
             return none | {"limit": "players"}
         in_g = {i: g.labels.index(l) for i, l in enumerate(f.labels) if l in g.labels} if g else {}
 
-        def sure(i, j, x=0.0, opening_only=False):
+        def sure(i, j, x=0.0, view="both", alone=False):
             """Probability that i beats j by more than x: the lower of the two scorings."""
-            p = f.prob_above(f.pair(i, j), x)
-            if not two or opening_only:
-                return p
-            return min(p, g.prob_above(g.pair(in_g[i], in_g[j]), x)) if i in in_g and j in in_g else min(p, 0.5)
+            def p(fit, a, b):
+                if not alone:
+                    return fit.prob_above(fit.pair(a, b), x)
+                m, s = fit.alone(fit.pair(a, b))
+                return 1 - phi((x - m) / s)
+            first = p(f, i, j)
+            if not two or view == "opening":
+                return first
+            return min(first, p(g, in_g[i], in_g[j])) if i in in_g and j in in_g else min(first, 0.5)
 
-        able = [i for i in real if f.n[i] >= config.MIN_PICKS and f.players[i] >= config.MIN_PLAYERS]
-        better = {i: sure(i, common) for i in able if i != common}
-        opening = any(sure(i, common, opening_only=True) >= config.SWITCH_PROB for i in better)
+        better = {i: sure(i, common) for i in can if i != common and enough(i)}
         pick = max(better, key=better.get) if better and max(better.values()) >= config.SWITCH_PROB else common
-        rivals = [i for i in able if i != pick]
-        beats = min((sure(pick, i) for i in rivals), default=None)
-        close = min((sure(pick, i, -0.02) for i in rivals), default=None)
-        share = f.n[pick] / total
-        if beats is None:
-            grade, why = ("medium", "nearly everyone picks this, so there is nothing to test it against") if share >= 0.8 else \
-                         ("low", "no alternative has enough games to compare")
-        elif beats >= config.HIGH_PROB:
-            grade, why = "high", "better than every alternative with enough games"
-        elif beats >= config.SWITCH_PROB:
-            grade, why = "medium", "probably better than every alternative with enough games"
+        rivals = [i for i in named if i != pick]
+        tested = [i for i in rivals if enough(i)]
+        beats = {i: sure(pick, i) for i in rivals}
+        worst = min(beats, key=beats.get) if beats else None
+        share = float(f.n[pick] / f.n.sum())
+        lean = sure(pick, common, alone=True) if pick != common else None
+        if tested and beats[worst] >= config.HIGH_PROB and all(sure(pick, i, alone=True) > 0.5 for i in tested):
+            grade, reason = "high", "better"
+        elif tested and beats[worst] >= config.SWITCH_PROB:
+            grade, reason = "medium", "better"
         elif pick != common:
-            grade = "medium" if close >= 0.80 else "low"
-            why = "better than the most common pick, but not clearly better than every alternative"
-        elif close >= 0.80 and share >= 0.4:
-            grade, why = "medium", "most common pick, and no alternative is clearly better"
+            grade, reason = "medium", "beats_common"
+        elif not tested:
+            grade, reason = "untested", "standard" if share >= 0.8 else "scattered"
+        elif any(sure(i, pick) >= config.SWITCH_PROB for i in tested):
+            grade, reason = "low", "worse"
+        elif all(sure(i, pick, config.MUCH, alone=True) <= 1 - config.SWITCH_PROB for i in tested):
+            grade, reason = "medium", "close"
         else:
-            grade, why = "low", "the data cannot separate it from the alternatives"
-        if opening and pick == common and two:
-            why += ". An alternative looks better from when the choice opened, but not from when it was finished"
-        opts = [self._option(f, g, i, in_g, total) for i in sorted((i for i, l in enumerate(f.labels) if l != OTHER), key=lambda i: -f.n[i])]
-        out = {"status": "ok", "n": total, "pick": f.labels[pick], "common": f.labels[common], "share": share,
-               "picks": int(f.n[pick]), "players": int(f.players[pick]), "grade": grade, "why": why, "p_best": beats,
-               "switched": pick != common, "opening": opening, "order": self._order(f, pick, able, total), "options": opts}
+            grade, reason = "low", "unclear"
+        now = trend["recent"].get(f.labels[pick], 0.0) if trend else share
+        rival = max(tested or rivals, key=lambda i: f.n[i], default=None)
+        return {"status": "ok", "n": int(f.n.sum()), "pick": f.labels[pick], "common": f.labels[common], "share": share,
+                "picks": int(f.n[pick]), "players": int(f.players[pick]), "grade": grade, "reason": reason,
+                "p_best": beats[worst] if worst is not None else None, "tested": bool(tested), "switched": pick != common,
+                "rival": None if rival is None else f.labels[rival],
+                "opening": any(sure(i, common, view="opening") >= config.SWITCH_PROB for i in better),
+                # no option leads: the page shows the choice, not one name
+                "split": key[0] == "item" and reason in ("unclear", "close", "scattered", "worse") and now < 0.5,
+                "borrowed": self._others(key, f.labels[pick], f.labels[common]) if lean is not None and lean < 0.8
+                and key[0] in SHARED else None}, (f, g, in_g, pick, [i for i in can if enough(i)])
+
+    def recommend(self, key) -> dict:
+        got = self.judge(key)
+        if isinstance(got, dict):
+            return got
+        out, (f, g, in_g, pick, able) = got
+        shown = sorted((i for i, l in enumerate(f.labels) if l != OTHER), key=lambda i: -f.n[i])
+        out["options"] = [self._option(f, g, i, in_g) for i in shown]
+        out["order"] = self._order(f, pick, able)
+        if key in self.trend:
+            out["trend"] = self.trend[key]
         if key[0] == "artifact":
             n = int(f.n[f.labels.index(KEEP)]) if KEEP in f.labels else 0
-            out["keep"] = {"n": n, "share": n / total} if n else None
+            out["keep"] = {"n": n, "share": n / out["n"]} if n else None
         return out
 
-    def _start(self, key) -> dict:
-        """The common core of the starting items against every other start. The core is chosen by how
-        common it is, never by results, so there is nothing to overrule: only how well it is supported."""
-        f = self.fits.get(key)
-        total = self.asked[key] if f is None else int(f.n.sum())
-        none = {"status": "none", "n": total, "limit": "games"}
-        if f is None or total < config.MIN_DECISIONS:
-            return none
-        i = f.labels.index(CORE) if CORE in f.labels else None
-        if i is None or f.n[i] < config.MIN_PICKS:
-            return none | {"limit": "picks"}
-        if f.players[i] < config.MIN_PLAYERS:
-            return none | {"limit": "players"}
-        share, j = f.n[i] / total, f.labels.index(DIFFER) if DIFFER in f.labels else None
-        p = f.prob_above(f.pair(i, j)) if j is not None and f.n[j] >= config.MIN_PICKS else None
-        if p is None:
-            grade, why = "medium", "nearly everyone starts with this, so there is nothing to test it against"
-        elif p >= config.SWITCH_PROB:
-            grade, why = ("high" if p >= config.HIGH_PROB else "medium"), "better than starting another way"
-        elif p <= 1 - config.SWITCH_PROB:
-            grade, why = "low", "the most common core, but players who start another way do better"
-        elif f.prob_above(f.pair(i, j), -0.02) >= 0.80:
-            grade, why = "medium", "the most common core, and starting another way is not clearly better"
-        else:
-            grade, why = "low", "the data cannot separate it from starting another way"
-        return {"status": "ok", "n": total, "pick": CORE, "common": CORE, "share": share, "picks": int(f.n[i]),
-                "players": int(f.players[i]), "grade": grade, "why": why, "p_best": p, "switched": False, "opening": False,
-                "order": [CORE], "options": [self._option(f, None, x, {}, total) for x, l in enumerate(f.labels) if l != OTHER]}
+    def _others(self, key, a, b) -> dict:
+        """Games behind the same comparison on all other heroes in this position."""
+        n = Counter(l for d in self.decisions[self.at[key].family] if d.key[2:] == key[2:] and d.key != key for l in d.label)
+        return {"pick": n[a], "common": n[b]}
 
     @staticmethod
-    def _option(f, g, i, in_g, total) -> dict:
-        """Gain against the mix of other options. With two scorings: their average, and a range over both."""
+    def _option(f, g, i, in_g) -> dict:
+        """Gain against the mix of other options. With two scorings: their average, and a range over both.
+        `own_*` is the same without shrinkage."""
         views = [(f, i)] + ([(g, in_g[i])] if i in in_g and len(g.labels) > 1 else [])
-        edge = [fit.linear(fit.versus_rest(j))[0] for fit, j in views]
+        edge = [fit.mean(fit.versus_rest(j)) for fit, j in views]
         ends = [fit.interval(fit.versus_rest(j), config.CRED) for fit, j in views]
-        return {"id": f.labels[i], "n": int(f.n[i]), "share": f.n[i] / total, "players": int(f.players[i]),
-                "raw": float(f.raw[i]), "edge": sum(edge) / len(edge), "lo": min(e[0] for e in ends),
-                "hi": max(e[1] for e in ends), "open": edge[0] if g else None, "done": edge[1] if len(edge) > 1 else None}
+        own = [fit.alone(fit.versus_rest(j)) for fit, j in views]
+        return {"id": f.labels[i], "n": int(f.n[i]), "share": float(f.n[i] / f.n.sum()), "players": int(f.players[i]),
+                "edge": sum(edge) / len(edge), "lo": min(e[0] for e in ends), "hi": max(e[1] for e in ends),
+                "own_lo": min(m - 1.645 * s for m, s in own), "own_hi": max(m + 1.645 * s for m, s in own),
+                "open": edge[0] if g else None, "done": edge[1] if len(edge) > 1 else None}
 
     @staticmethod
-    def _order(f, pick, able, total) -> list:
+    def _order(f, pick, able) -> list:
         """The pick, then the rest by popularity, but a clearly better option moves up. For artifacts the
         list ends where players rather keep the old one, given how rarely each artifact is offered."""
         order = [pick] + sorted((i for i in able if i != pick), key=lambda i: -f.n[i])
@@ -442,15 +356,12 @@ class Engine:
             for b in range(len(order) - 1, a, -1):
                 if f.prob_above(f.pair(order[b], order[b - 1])) >= config.SWITCH_PROB:
                     order[b - 1], order[b] = order[b], order[b - 1]
-        names = [f.labels[i] for i in order]
         if KEEP in f.labels:
             keep = f.n[f.labels.index(KEEP)]
-            names = [f.labels[i] for i in order if i == pick or f.n[i] * TAKE > keep] + [KEEP]
-        return names
+            return [f.labels[i] for i in order if i == pick or f.n[i] * TAKE > keep] + [KEEP]
+        return [f.labels[i] for i in order]
 
     def run(self) -> dict:
-        self.slot_info = defaultdict(list)
         keys = [k for k in self.commonly_played() if len(self.rows[k]) >= config.MIN_DECISIONS]
         self.prepare(keys)
-        path = self.item_order(keys)
-        return {k: path[k] for k in keys}
+        return self.item_order(keys)

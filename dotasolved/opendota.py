@@ -9,13 +9,18 @@ Nearly every match at this rank has replay data. The few that do not cost one ca
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import random
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 from . import config
 from .cache import Cache
@@ -43,8 +48,9 @@ def make_client() -> Client:
 class Picker:
     """Which match next. Also used without network to work out how long full coverage takes."""
 
-    def __init__(self, listed: list[tuple[int, list[int], int]], have: Counter, seed: int = 7):
-        self.have, self.rng = Counter(have), random.Random(seed)
+    def __init__(self, listed: list[tuple[int, list[int], int]], have: Counter, taken: Counter = Counter(), seed: int = 7):
+        """taken: matches fetched so far per day"""
+        self.have, self.taken, self.size, self.rng = Counter(have), Counter(taken), Counter(taken), random.Random(seed)
         self.pool, self.heroes, self.used = defaultdict(lambda: defaultdict(list)), {}, set()
         self.add(listed)
 
@@ -52,7 +58,7 @@ class Picker:
         """listed: (match id, hero ids, day)"""
         for mid, hs, day in listed:
             if mid not in self.heroes:
-                self.heroes[mid] = hs
+                self.heroes[mid] = hs; self.size[day] += 1
                 for h in hs:
                     self.pool[h][day].append(mid)
         for days in self.pool.values():
@@ -60,16 +66,17 @@ class Picker:
                 self.rng.shuffle(ids)
 
     def next(self, targets: dict[int, int]) -> int | None:
-        """A match for the hero furthest from its target. None when no listed match helps any more."""
+        """A match for the hero furthest from its target, from the day with the smallest share fetched so far.
+        None when no listed match helps any more."""
         for h in sorted((h for h in targets if self.have[h] < targets[h]), key=lambda h: (self.have[h] / targets[h], h)):
             days = self.pool[h]
             while days:
-                day = self.rng.choice(sorted(days))
+                day = min(sorted(days), key=lambda d: self.taken[d] / self.size[d])
                 mid = days[day].pop()
                 if not days[day]:
                     del days[day]
                 if mid not in self.used:
-                    self.used.add(mid)
+                    self.used.add(mid); self.taken[day] += 1
                     self.have.update(self.heroes[mid])  # taken back by `failed` if the match is no use
                     return mid
         return None
@@ -147,8 +154,11 @@ class Crawler:
         """
         with open(self.s.folder / "run.lock", "w") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # freed by the system if we crash
-            except BlockingIOError:
+                if fcntl:  # either lock is freed by the system if we crash
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
                 return "another run is already going"
             self.resume_at = None
             self.renormalize()
@@ -161,7 +171,7 @@ class Crawler:
                 return str(e)
 
     def _run(self, max_matches: int | None) -> str:
-        picker = Picker(self.s.todo(), self.have())
+        picker = Picker(self.s.todo(), self.have(), self.s.fetched_days())
         size = config.WORKERS_KEYED if self.c.api_key else config.WORKERS
         self.misses = 0
         with ThreadPoolExecutor(size) as threads:
@@ -247,7 +257,7 @@ class Crawler:
         if not done_days:
             return out  # nothing is known yet about how often each hero is played
         yield_ = max(ok / tried, 0.05) if tried >= 20 else 0.95
-        picker, picks = Picker(self.s.todo(), have), 0
+        picker, picks = Picker(self.s.todo(), have, self.s.fetched_days()), 0
         for targets in self.stages:
             while (mid := picker.next(targets)) is not None:
                 picks += 1
