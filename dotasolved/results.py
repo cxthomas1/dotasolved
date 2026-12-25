@@ -18,7 +18,7 @@ def minutes(ts) -> dict:
 
 
 def slim(rec: dict) -> dict:
-    """Round, and turn sets of starting items into lists."""
+    """Round, and cut long lists of options, but never the pick itself."""
     out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items() if k != "options"}
     if "options" in rec:
         out["options"] = [{k: (round(float(v), 4) if isinstance(v, float) else v) for k, v in o.items()} for n, o in enumerate(rec["options"])
@@ -74,8 +74,7 @@ def hero_position(e: Engine, key, path) -> dict:
     m1 = e.recommend(("max1", h, pos))
     return {
         "games": len(rows), "wins": int(sum(r.win for r in rows)), "players": len({r.who for r in rows}),
-        "start": slim(e.recommend(("start", h, pos))),
-        "start_items": start_inclusion(e, rows),
+        "start": start_data(e, key, rows),
         "early": inclusion(rows, lambda k: cls.get(k) == "early" and k not in BOOTS, 900),
         "boots": slim(e.recommend(("boots", h, pos))),
         "slots": slots, "other": other, "other_n": len(late),
@@ -86,14 +85,15 @@ def hero_position(e: Engine, key, path) -> dict:
     }
 
 
-def start_inclusion(e: Engine, rows) -> list[dict]:
-    c, copies = Counter(), Counter()
-    rows = [r for r in rows if e.start_items(r)]
-    for r in rows:
-        s = Counter(e.start_items(r) or ())
-        c.update(s.keys()); copies.update(s)
-    n = max(len(rows), 1)
-    return [{"id": k, "share": round(v / n, 3), "avg": round(copies[k] / v, 1), "n": v} for k, v in c.most_common(9) if v / n >= 0.15]
+def start_data(e: Engine, key, rows) -> dict:
+    """The verdict on the common core, its items, and what players who have it add with the other gold."""
+    core, items = e.core.get(key, Counter()), load()["items"]
+    with_core = [s for r in rows if (s := Counter(e.start_items(r) or ())) and s >= core]
+    extra = Counter(k for s in with_core for k in s - core)
+    return slim(e.recommend(("start", *key))) | {
+        "core": sorted(core.elements()), "cost": sum(items[k]["cost"] * n for k, n in core.items()),
+        "added": [{"id": k, "n": v, "share": round(v / len(with_core), 3)} for k, v in extra.most_common(8)
+                  if v / len(with_core) >= 0.10 and v >= 5]}
 
 
 def placebo(e: Engine, rounds=5, seed=7) -> dict:

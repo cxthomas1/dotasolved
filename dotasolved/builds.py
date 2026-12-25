@@ -16,6 +16,8 @@ SLOTS = 8
 SET_BUDGET = 600          # starting gold
 TIER_FROM = {1: 0, 2: 15 * 60, 3: 30 * 60, 4: 50 * 60}  # neutral tiers since 7.42
 OTHER = "other"
+CORE, DIFFER = "core", "differ"  # starting items: has the common core, or starts another way
+CORE_SHARE = 1 / 3
 KEEP = "keep"             # neutral items: keep the old artifact, take only a new enchantment
 TAKE = 3                  # each artifact is offered in one game of three
 ATTRIBUTES = 730
@@ -92,6 +94,22 @@ def ability_points(r: Row) -> list[int]:
     return [s for s in r.p["skills"] if s not in tal]
 
 
+def common_core(sets: list[tuple[str, ...]]) -> Counter:
+    """The items most starts share: add the most common next item while a third of all games still fit.
+    Whole sets differ by a branch or a ward, so nearly every exact set is too rare to judge."""
+    core, pool = Counter(), [Counter(s) for s in sets]
+    while pool:
+        more = Counter(k for s in pool for k in s if s[k] > core[k])
+        if not more:
+            break
+        k, n = max(more.items(), key=lambda x: (x[1], x[0]))
+        if n < CORE_SHARE * len(sets):
+            break
+        core[k] += 1
+        pool = [s for s in pool if s[k] >= core[k]]
+    return core
+
+
 def first_maxed(r: Row) -> tuple[int, int] | None:
     """(ability, points spent by then) for the first ability to reach level 4, if by the tenth point."""
     got = Counter()
@@ -118,6 +136,7 @@ class Engine:
         self.fits: dict[tuple, Fit] = {}
         self.weights: dict[str, np.ndarray] = {}  # how much options differ, per family
         self.asked: Counter = Counter()  # games behind each decision, also when too few to fit
+        self.core: dict[tuple, Counter] = {}  # common starting items per hero and position
         self.skill = self._player_sd()
 
     # --- building decisions -------------------------------------------------
@@ -220,7 +239,10 @@ class Engine:
         """Decisions that do not depend on an earlier recommendation."""
         for h, pos in keys:
             rows = self.rows[(h, pos)]
-            self.add(self.decision(("start", h, pos), "start", [(r, self.start_items(r), 0) for r in rows]))
+            sets = [(r, s) for r in rows if (s := self.start_items(r))]
+            core = self.core[(h, pos)] = common_core([s for _, s in sets])
+            self.add(self.decision(("start", h, pos), "start",
+                                   [(r, CORE if core and Counter(s) >= core else DIFFER, 0) for r, s in sets]))
             self._boots(h, pos, rows)
             tal = {t["id"]: t for t in load()["heroes"][str(h)]["talents"]}
             for tier, lvl in ((1, 10), (2, 15), (3, 20), (4, 25)):
@@ -312,6 +334,8 @@ class Engine:
         of saving up but is fooled when players change plan because of how the game goes. And from when it
         was finished, which cannot be fooled that way but ignores the saving. Every claim needs both.
         """
+        if key[0] == "start":
+            return self._start(key)
         f, two = self.fits.get(key), key[0] in self.SECOND
         g = self.fits.get((self.SECOND[key[0]], *key[1:])) if two else None
         none = {"status": "none", "n": self.asked[key] if f is None else int(f.n.sum()), "limit": "games"}
@@ -369,6 +393,35 @@ class Engine:
             n = int(f.n[f.labels.index(KEEP)]) if KEEP in f.labels else 0
             out["keep"] = {"n": n, "share": n / total} if n else None
         return out
+
+    def _start(self, key) -> dict:
+        """The common core of the starting items against every other start. The core is chosen by how
+        common it is, never by results, so there is nothing to overrule: only how well it is supported."""
+        f = self.fits.get(key)
+        total = self.asked[key] if f is None else int(f.n.sum())
+        none = {"status": "none", "n": total, "limit": "games"}
+        if f is None or total < config.MIN_DECISIONS:
+            return none
+        i = f.labels.index(CORE) if CORE in f.labels else None
+        if i is None or f.n[i] < config.MIN_PICKS:
+            return none | {"limit": "picks"}
+        if f.players[i] < config.MIN_PLAYERS:
+            return none | {"limit": "players"}
+        share, j = f.n[i] / total, f.labels.index(DIFFER) if DIFFER in f.labels else None
+        p = f.prob_above(f.pair(i, j)) if j is not None and f.n[j] >= config.MIN_PICKS else None
+        if p is None:
+            grade, why = "medium", "nearly everyone starts with this, so there is nothing to test it against"
+        elif p >= config.SWITCH_PROB:
+            grade, why = ("high" if p >= config.HIGH_PROB else "medium"), "better than starting another way"
+        elif p <= 1 - config.SWITCH_PROB:
+            grade, why = "low", "the most common core, but players who start another way do better"
+        elif f.prob_above(f.pair(i, j), -0.02) >= 0.80:
+            grade, why = "medium", "the most common core, and starting another way is not clearly better"
+        else:
+            grade, why = "low", "the data cannot separate it from starting another way"
+        return {"status": "ok", "n": total, "pick": CORE, "common": CORE, "share": share, "picks": int(f.n[i]),
+                "players": int(f.players[i]), "grade": grade, "why": why, "p_best": p, "switched": False, "opening": False,
+                "order": [CORE], "options": [self._option(f, None, x, {}, total) for x, l in enumerate(f.labels) if l != OTHER]}
 
     @staticmethod
     def _option(f, g, i, in_g, total) -> dict:

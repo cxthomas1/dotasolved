@@ -19,7 +19,7 @@ def names(data: dict) -> dict:
     def walk(x):
         if isinstance(x, dict):
             for k, v in x.items():
-                if k in ("id", "pick", "common", "order", "first"):
+                if k in ("id", "pick", "common", "order", "first", "core"):
                     for one in v if isinstance(v, (list, tuple)) else [v]:
                         if isinstance(one, str) and one in c["items"]:
                             items[one] = {"name": c["items"][one]["name"], "cost": c["items"][one]["cost"]}

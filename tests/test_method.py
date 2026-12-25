@@ -6,7 +6,7 @@ import pytest
 
 import sim
 from dotasolved import config
-from dotasolved.builds import OTHER, Engine, base_parts, intended, major_items
+from dotasolved.builds import base_parts, common_core, Engine, intended, major_items, OTHER
 from dotasolved.results import inclusion, placebo, replicate
 from dotasolved.shrink import Decision, fit_family
 
@@ -190,6 +190,12 @@ def test_starting_set_is_what_was_owned_at_the_horn():
     assert e.start_items(R) == ("headdress", "tango")
     R.buys = [(-80, "quelling_blade")] * 7
     assert e.start_items(R) is None  # more than the starting gold: something was sold back
+
+
+def test_common_core_of_the_start():
+    sets = [("branches", "branches", "tango")] * 40 + [("branches", "tango", "ward")] * 30 + [("boots",)] * 30
+    assert common_core(sets) == {"tango": 1, "branches": 2}
+    assert not common_core([(f"item{i}",) for i in range(10)])
 
 
 def test_situational_items_are_listed():
