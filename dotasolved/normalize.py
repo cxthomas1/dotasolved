@@ -6,7 +6,8 @@ from functools import lru_cache
 from . import config
 from .constants import load
 
-VERSION = 3  # raise this when records change; stored matches are then read again from the cache
+SLOTS = [f"item_{i}" for i in range(6)] + [f"backpack_{i}" for i in range(3)]
+VERSION = 4  # raise this when records change; stored matches are then read again from the cache
 
 MAX_JUMP = 15_000  # gold in one minute; real games stay under 12,000
 BASE_CHARGES = {"tango": 3}  # one tango purchase gives three; every other item starts at one
@@ -131,6 +132,7 @@ def normalize(m: dict, listed_rank: float | None = None) -> dict:
             "lvl": p.get("level") or 0, "buys": buys,
             "gold": p["gold_t"], "xp": p.get("xp_t") or [],
             "skills": [same.get(s, s) for s in p.get("ability_upgrades_arr") or []],
+            "end": [k for s in SLOTS if (k := p.get(s))],  # what the hero carried when the game ended
             "neutral": [[e["time"] - offset, RENAMED.get(e.get("item_neutral"), e.get("item_neutral")), e.get("item_neutral_enhancement")]
                         for e in (p.get("neutral_item_history") or [])],
         })

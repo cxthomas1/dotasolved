@@ -10,7 +10,7 @@ from dotasolved.constants import load
 from dotasolved.builds import DIFFER, KEEP, OTHER, SHARED, Engine
 from dotasolved.checks import placebo, power, replicate
 from dotasolved.games import base_parts, common_core, intended, intended_boots, major_items, start_cores, start_items
-from dotasolved.lists import ability_table, answers, later_items, small_items
+from dotasolved.lists import ability_table, answers, later_items, own_answers, second_build, small_items, sold
 from dotasolved.shrink import Decision, HERO, ITEM, TAUS, fit_family
 
 
@@ -293,7 +293,8 @@ def test_later_items_leave_out_parts_upgraded_soon_and_steps_of_the_build():
 def test_small_items_show_copies_and_what_they_become():
     rows = [Fake([(120, "wraith_band"), (200, "wraith_band"), (400, "urn_of_shadows"), (900, "spirit_vessel")]) for _ in range(40)]
     got = {x["id"]: x for x in small_items(rows)}
-    assert got["wraith_band"]["copies"] == 2 and got["urn_of_shadows"]["into"] == "spirit_vessel"
+    assert got["wraith_band"]["second"] == {"share": 1, "med": 3.3} and got["urn_of_shadows"]["into"] == "spirit_vessel"
+    assert got["urn_of_shadows"]["second"] is None
 
 
 def test_ability_table_follows_the_common_second_ability():
@@ -317,6 +318,41 @@ def test_answers_to_an_enemy_hero_are_found_and_nothing_else():
     assert [(x["enemy"], x["item"]) for x in got["core"]] == [(33, "bfury")] and got["support"] == []
 
 
+def test_answers_are_this_heros_only_if_its_own_games_show_them():
+    pair = lambda enemy, rate, item="black_king_bar": {"enemy": enemy, "item": item, "rate": rate, "usual": .3, "n": 200}
+    rows = [Fake([(900, "black_king_bar")] if i % 10 < (6 if i < 50 else 2) else [], hero=7, foes=[33 if i < 50 else 34]) for i in range(200)]
+    got = own_answers(rows, [pair(33, .5), pair(34, .5), pair(7, .5), pair(99, .5)])
+    assert [x["enemy"] for x in got] == [33, 99]  # not 34, whose games go the other way, and never the hero itself
+    assert got[0]["own"] == .6 and got[0]["rest"] == .2 and "own" not in got[1]
+    never = [Fake([], hero=7, foes=[33]) for _ in range(200)]
+    assert own_answers(never, [pair(33, .1)]) == []  # what is never bought cannot be bought less
+
+
+def test_other_boots_are_another_build_only_with_other_items():
+    build = lambda boots, *more: [Fake([(300, boots), (900, "blink"), *more]) for _ in range(80)]
+    made_of_them = build("power_treads") + build("phase_boots", (1500, "berserkers_sabatons"))
+    assert second_build(made_of_them, "power_treads") is None
+    other = build("power_treads") + build("phase_boots", (1500, "manta"))
+    assert [x["id"] for x in second_build(other, "power_treads")["items"]] == ["manta"]
+
+
+def test_full_slots_say_what_gets_sold():
+    path = ["mask_of_madness", "echo_sabre", "blink", "black_king_bar", "lesser_crit", "greater_crit", "harpoon"]
+    ids = {k: v["id"] for k, v in load()["items"].items()}
+    end = [ids[k] for k in ("power_treads", "swift_blink", "black_king_bar", "greater_crit", "harpoon", "satanic")]
+    build = lambda boots: [Fake([(200, boots)] + [(300 * n, k) for n, k in enumerate(path, 1)] + [(2300, "satanic")]) for _ in range(40)]
+    rows = build("power_treads")
+    for r in rows:
+        r.p["end"] = end
+    got = sold(rows, path, "power_treads")
+    assert got == {"n": 40, "items": [{"id": "mask_of_madness", "share": 1}]}  # Swift Blink still counts as Blink
+    others = build("phase_boots")
+    for r in others:
+        r.p["end"] = end[1:]
+    assert [x["id"] for x in sold(rows + others, path, "power_treads")["items"]] == ["mask_of_madness"]  # no Treads, none sold
+    assert sold(rows, path[:4], "power_treads") is None  # a slot is free
+
+
 def test_a_move_during_the_patch_changes_the_common_pick():
     n, day = 600, 86400
     e = Engine.__new__(Engine)
@@ -335,6 +371,11 @@ def test_a_move_during_the_patch_changes_the_common_pick():
     close = Decision(d.key, "max1", ["a" if i < 450 or i % 2 else "b" for i in range(n)], d.resid, d.chance, d.player, match=d.match)
     e._watch_trend(close)
     assert e.trend[d.key]["moved"] in "ab" and e.trend[d.key]["lead"] == "a"  # an even last week changes nothing
+    # b rises and passes a, the old favourite, but only just leads c: too close to call
+    three = Decision(d.key, "max1", [("a", "a", "c")[i % 3] if i < 450 else "bbbbbbbccccccaa"[i % 15] for i in range(n)],
+                     d.resid, d.chance, d.player, match=d.match)
+    e._watch_trend(three)
+    assert max(e.trend[d.key]["recent"], key=e.trend[d.key]["recent"].get) == "b" and e.trend[d.key]["lead"] == "a"
 
 
 def test_a_clear_loser_is_named_even_when_the_pick_is_neither():

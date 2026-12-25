@@ -119,7 +119,7 @@ class Engine:
             return
         lead, old = max(recent, key=recent.get), max(whole, key=whole.get)
         n = now.sum()
-        if (recent[lead] - recent[old]) * n < np.sqrt((recent[lead] + recent[old]) * n):
+        if any((recent[lead] - s) * n < np.sqrt((recent[lead] + s) * n) for l, s in recent.items() if l != lead):
             lead = old  # too close to call
         self.trend[d.key] = {"lead": lead, "moved": max(moved, key=lambda l: abs(moved[l])), "n": int(n),
                              "days": config.TREND_DAYS, "recent": recent, "early": early}

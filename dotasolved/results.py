@@ -63,12 +63,13 @@ def hero_position(e: Engine, key, path, pairs) -> dict:
         for o in slots[0]["options"]:
             if o["n"] >= config.MIN_PICKS:
                 mine = [r for r in rows if r.majors and r.majors[0][1] == o["id"]]
-                branches.append({"after": o["id"], "games": len(mine), "next": lists.next_item(mine), "later": lists.later_items(mine, [o["id"]]), "shard": lists.shard(mine)})
+                branches.append({"after": o["id"], "games": len(mine), "next": lists.next_item(mine), "later": lists.later_items(mine, [o["id"]], boots.get("pick")), "shard": lists.shard(mine)})
     m1, m2 = (slim(e.recommend((m, *key))) for m in ("max1", "max2"))
     out = {
         "games": len(rows), "wins": int(sum(r.win for r in rows)), "players": len({r.who for r in rows}),
         "start": start_data(e, key, rows), "early": lists.small_items(first if len(first) >= config.MIN_DECISIONS else rows), "boots": boots | {"never": lists.no_boots(rows)},
-        "slots": slots, "later": lists.later_items(same, path) | {"steps": steps}, "shard": lists.shard(same), "branches": branches,
+        "slots": slots, "later": lists.later_items(same, path, boots.get("pick")) | {"steps": steps},
+        "sold": lists.sold(same, path, boots.get("pick")) if steps == len(path) else None, "early_after": path[0] if len(first) >= config.MIN_DECISIONS else None, "shard": lists.shard(same), "branches": branches,
         "second": lists.second_build(rows, boots.get("pick")), "against": lists.own_answers(rows, pairs),
         "max1": m1, "max2": m2, "skills": lists.ability_table(rows, m1.get("pick"), m2.get("pick")),
         "talents": [slim(e.recommend(("talent", h, pos, t))) for t in (1, 2, 3, 4)],

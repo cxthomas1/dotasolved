@@ -95,11 +95,12 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
 8. **Item steps stop at a split.** A step looks at games that own exactly the items above it. If the pick has under half
    the games and nothing is better, the page shows the options side by side and the steps end. Later items come from
    games that share the build and are a list with times, not advice. Upgrades keep their slot number. Aghanim's Shard,
-   Moon Shard and the Scepter blessing take no slot and are no step.
-9. **Unfinished items count if the parts fit one option.** That is about one unfinished game in six, and never Blink.
+   Moon Shard and the Scepter blessing take no slot and are no step. When all six slots are full, the page says which
+   items were gone at the end of the game, counted only in games that bought them.
+9. **Unfinished items count if the parts fit one option.** That is about one unfinished game in five, and never Blink.
    The rest are left out, and those are mostly losses. Boots count only if the game ended within 3 minutes of the part.
 10. **Trend.** The page reports an option whose popularity moves by more than 3.5 standard errors and 10 points. If another
-    option leads by more than luck in the last 7 days, that is the common pick. The win comparison still uses all games.
+    option leads all the rest by more than luck in the last 7 days, that is the common pick. The win comparison still uses all games.
 11. **Grades.** High: beats every alternative at 95%. Medium: the same at 90%, or beats the common pick at 90%, or this
     hero's own games make a 5-point better alternative unlikely (under 10%). Low: cannot separate. Untested: no
     alternative has 30 games. Not enough data: under 100 games at the decision, or no option with 30 games by 10 players.

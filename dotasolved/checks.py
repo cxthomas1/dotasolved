@@ -59,7 +59,7 @@ def _verdicts(e: Engine, fits: dict, keys) -> list[dict]:
         e.fits = real
 
 
-def placebo(e: Engine, rounds=12, seed=7) -> dict:
+def placebo(e: Engine, rounds=30, seed=7) -> dict:
     """Shuffle who picked what inside every decision and grade again. Real gains vanish, also those shared
     between heroes, so whatever is still called better is a false alarm. How much options can differ stays as
     learned from the real picks; relearning that from shuffled ones would flatter the method."""

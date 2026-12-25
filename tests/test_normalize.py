@@ -89,3 +89,8 @@ def test_xp_table_is_the_current_patch():
 def test_level_times_interpolate():
     t = level_times([0, 250, 1200, 1300], [0, 60, 120, 180], 0, 4, 200)
     assert t[0] == 0 and t[1] == 60 and 60 < t[2] < 120 and t[3] == 120 and t[4] is None
+
+
+def test_the_final_inventory_is_kept_without_empty_slots(match):
+    match["players"][0].update(item_0=1, item_1=0, item_5=48, backpack_2=36)
+    assert normalize(match, 75)["players"][0]["end"] == [1, 48, 36]

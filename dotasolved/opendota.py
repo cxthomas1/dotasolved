@@ -251,7 +251,7 @@ class Crawler:
         ok = counts.get("ok", 0)
         tried = sum(n for k, n in counts.items() if k != "listed")
         done_days, left = self.days()
-        out = {"done": sum(have[h] >= t for h, t in self.stages[1].items()), "heroes": len(self.names), "ok": ok,
+        out = {"done": sum(have[h] >= max(t, self.stages[0].get(h, 0)) for h, t in self.stages[1].items()), "heroes": len(self.names), "ok": ok,
                "tried": tried, "days_listed": len(done_days), "days_total": len(done_days) + len(left),
                "focus_done": all(have[h] >= t for h, t in self.stages[0].items()), "calls": None}
         if not done_days:

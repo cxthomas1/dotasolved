@@ -202,6 +202,15 @@ def test_estimate_agrees_with_the_real_crawl(crawl):
     assert abs(guess - (tried() - before)) <= 16  # up to one batch
 
 
+def test_a_focus_hero_is_done_only_at_its_own_target(crawl):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    a, b = (c.names[n] for n in config.FOCUS[:2])
+    c.list_next_day()
+    c.stages, c.have = [{a: 60}, {a: 30, b: 30}], lambda: Counter({a: 40, b: 40})
+    assert c.estimate()["done"] == 1
+
+
 def test_estimate_survives_a_day_without_usable_matches(crawl):
     make, _ = crawl
     c, store = make(per_day=10_000)

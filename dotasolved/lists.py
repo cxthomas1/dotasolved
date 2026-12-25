@@ -12,11 +12,13 @@ from .games import ATTRIBUTES, Row, ability_points, first_boots, first_maxed, ma
 
 HELD = 600                 # a big item counts as part of the build if it was used this long before an upgrade
 LATER_FLOOR = 0.12
+SLOTS = 6
 LONG = 2100                # later items are counted in games of 35 minutes or more
 ENOUGH_LATE = 60           # that many of them, or the list looks at games that share fewer steps
 BIG_LEAD = 3.0             # thousand gold
 ROLES = {1: "core", 2: "core", 3: "core", 4: "support", 5: "support"}
 ANSWER_BY = 1800
+OWN_GAMES = 20             # against one enemy, to show the hero's own numbers
 ANSWERS_BESIDE = {"dust", "monkey_king_bar"}
 
 
@@ -57,7 +59,7 @@ def owned(rows: list[Row], item: str) -> dict | None:
     return {"n": len(late), "share": round(n / len(late), 3)} if len(late) >= config.MIN_PICKS else None
 
 
-def later_items(rows: list[Row], path: list[str]) -> dict:
+def later_items(rows: list[Row], path: list[str], boots: str | None = None) -> dict:
     """Big items beside the steps of the build, by the time they are usually finished. All shares come from the
     same games, those that reached minute 35, so they can only grow with time."""
     late = [r for r in rows if r.g.dur >= LONG]
@@ -71,7 +73,31 @@ def later_items(rows: list[Row], path: list[str]) -> dict:
     by = lambda ts, at: round(sum(t <= at for t in ts) / len(late), 3)
     out = [{"id": k, "n": len(ts), "by25": by(ts, 1500), "by35": by(ts, LONG), "end": by(ts, 1e9), **minutes(ts)}
            for k, ts in got.items() if len(ts) >= max(LATER_FLOOR * len(late), 5)]
+    for x in out:  # built from boots that this build does not have
+        x["needs"] = next((k for k in load()["items"][x["id"]]["parts"] if k in BOOTS and k != boots), None)
     return {"n": len(late), "items": sorted(out, key=lambda x: x["med"])[:14]}
+
+
+def sold(rows: list[Row], path: list[str], boots: str | None) -> dict | None:
+    """Once boots and big items fill all six slots, the next new item replaces one. Which one is gone at the
+    end of the long games that bought another?"""
+    items = load()["items"]
+    names = {v["id"]: k for k, v in items.items()}
+    held = [k for k in path if not any(k in items[k2]["parts"] for k2 in path)]
+    if not boots or len(held) + 1 < SLOTS:
+        return None
+    more = [r for r in rows if r.g.dur >= LONG and set(held) <= {k for _, k in r.majors}
+            and any(k not in path and not any(p in held for p in items[k]["parts"]) for _, k in r.majors)]
+    if len(more) < config.MIN_PICKS:
+        return None
+    # An upgrade still holds the item it was built from.
+    left = [{x for k in r.p["end"] if k in names for x in (names[k], *items[names[k]]["parts"])} for r in more]
+    out = []
+    for k in [boots, *held]:
+        had = [s for r, s in zip(more, left) if any(k == x for _, x in r.buys)]  # some take other boots or none
+        if len(had) >= config.MIN_PICKS:
+            out.append({"id": k, "share": round(sum(k not in s for s in had) / len(had), 3)})
+    return {"n": len(more), "items": sorted((x for x in out if x["share"] >= 0.25), key=lambda x: -x["share"])[:3]}
 
 
 def next_item(rows: list[Row]) -> dict | None:
@@ -89,20 +115,21 @@ def shard(rows: list[Row]) -> dict | None:
 
 
 def small_items(rows: list[Row], by=900, floor=0.15) -> list[dict]:
-    """Finished small items bought by minute 15, with the usual number of copies and what they turn into."""
+    """Finished small items bought by minute 15, how many players buy a second one, and what they turn into."""
     items, cls = load()["items"], item_class()
     rows = [r for r in rows if r.g.dur >= by]
-    when, copies, into = defaultdict(list), defaultdict(list), defaultdict(Counter)
+    when, twice, into = defaultdict(list), defaultdict(list), defaultdict(Counter)
     for r in rows:
         for k, t in _first(r, lambda k: cls.get(k) == "early" and k not in BOOTS, by).items():
-            when[k].append(t); copies[k].append(sum(k2 == k and t2 <= by for t2, k2 in r.buys))
+            when[k].append(t); twice[k] += sorted(t2 for t2, k2 in r.buys if k2 == k and t2 <= by)[1:2]
             for k2 in {k2 for t2, k2 in r.buys if t2 >= t and k in items[k2]["parts"]}:
                 into[k][k2] += 1
     out = []
     for k, ts in sorted(when.items(), key=lambda x: np.median(x[1])):
         if len(ts) >= max(floor * len(rows), config.MIN_OPTION):
             up = into[k].most_common(1)
-            out.append({"id": k, "n": len(ts), "share": round(len(ts) / len(rows), 3), "copies": int(np.median(copies[k])),
+            out.append({"id": k, "n": len(ts), "share": round(len(ts) / len(rows), 3), 
+                        "second": {"share": round(len(twice[k]) / len(rows), 3), "med": minutes(twice[k])["med"]} if len(twice[k]) >= 0.25 * len(rows) else None,
                         "into": up[0][0] if up and up[0][1] >= len(ts) / 2 else None, **minutes(ts)})
     return out
 
@@ -135,7 +162,8 @@ def second_build(rows: list[Row], boots: str | None) -> dict | None:
             continue
         mine, base = share(rs), share(by[boots])
         items = [{"id": k, "share": round(mine.get(k, 0), 3), "usual": round(base.get(k, 0), 3)} for k in {*mine, *base}
-                 if abs(mine.get(k, 0) - base.get(k, 0)) >= 0.2]
+                 if abs(mine.get(k, 0) - base.get(k, 0)) >= 0.2
+                 and not BOOTS & set(load()["items"][k]["parts"])]  # made from the boots, so no choice of its own
         if items:
             return {"boots": other, "n": len(rs), "share": round(len(rs) / total, 3),
                     "items": sorted(items, key=lambda x: x["usual"] - x["share"])[:6]}
@@ -230,20 +258,24 @@ def answers(all_rows: dict) -> dict:
 
 
 def own_answers(rows: list[Row], pairs: list[dict]) -> list[dict]:
-    """The role's answers that this hero really uses, with the hero's own numbers where there are enough.
-    An item that most games have anyway is no answer to anyone, and a hero whose own games go the other way
-    is an exception to the rule."""
+    """The role's answers that fit this hero, with the hero's own numbers against that enemy and against
+    everyone else where there are enough games. If those show no difference, the answer is not this hero's."""
     out = []
     has = [set(_first(r, lambda k: True, ANSWER_BY)) for r in rows]
     foes = [{p["h"] for p in r.g.rec["players"] if p["rad"] != r.p["rad"]} for r in rows]
     for x in pairs:
+        if x["enemy"] == rows[0].hero:
+            continue
         buys, against = np.array([x["item"] in s for s in has]), np.array([x["enemy"] in f for f in foes])
-        n, more = int(against.sum()), x["rate"] > x["usual"]
-        own, rest = (buys[against].mean() if n else 0), (buys[~against].mean() if n < len(rows) else 0)
-        if not (0.03 <= buys.mean() <= 0.6 or (buys.mean() < 0.03 and n >= 10 and own >= 0.15)) or (n >= 30 and (own > rest) != more):
+        n, more, usual = int(against.sum()), x["rate"] > x["usual"], buys.mean()
+        own, rest = (float(buys[against].mean()) if n else 0.0), (float(buys[~against].mean()) if n < len(rows) else 0.0)
+        # An item that most games have anyway is no answer, and one the hero never buys cannot be bought less.
+        if not (0.03 if more else 0.1) <= usual <= 0.6 and not (more and usual < 0.03 and n >= 10 and own >= 0.15):
+            continue
+        if n >= OWN_GAMES and (own - rest if more else rest - own) < 0.02:
             continue
         if x["item"] == "dust" and not more:
             continue  # less Dust only means that nobody hides
-        out.append(x | ({"own_n": n, "own": round(float(own), 3)} if n >= 20 else {}))
+        out.append(x | ({"own_n": n, "own": round(own, 3), "rest": round(rest, 3)} if n >= OWN_GAMES else {}))
     # Dust has one obvious use against many heroes, so it must not crowd out the rest.
     return [x for x in out if x["item"] != "dust"][:12] + [x for x in out if x["item"] == "dust"][:12]
