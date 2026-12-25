@@ -31,8 +31,8 @@ def slim(rec: dict) -> dict:
 
 
 def with_state(e: Engine, key, rec: dict) -> dict:
-    """Add the options that players take much more often when ahead or behind."""
-    if rec["status"] == "ok" and (s := lists.by_state(e.at[key], [o["id"] for o in rec["options"] if o["n"] >= config.MIN_PICKS])):
+    """Add the options that players take much more often when far ahead or behind."""
+    if rec["status"] == "ok" and (s := lists.by_state(e.at[key], e.lead[key], [o["id"] for o in rec["options"] if o["n"] >= config.MIN_PICKS])):
         rec["state"] = s
     return rec
 
@@ -46,17 +46,29 @@ def hero_position(e: Engine, key, path, pairs) -> dict:
             for o in s["options"]:
                 if ts := [t for i, t in info["picks"] if i == o["id"]]:
                     o["when"] = minutes(ts)
+            parts = load()["items"][rec["pick"]]["parts"]
+            s["upgrades"] = next((k for k in path if k in parts and k != rec["pick"]), None)
             s["when"] = next(o["when"] for o in s["options"] if o["id"] == rec["pick"])
             s["owned"] = lists.owned(rows, rec["pick"])
         slots.append(s)
     boots = with_state(e, ("boots", *key), slim(e.recommend(("boots", *key))))
     if boots["status"] == "ok":
         boots["when"] = minutes([t for r in rows for t, k in r.buys if k == boots["pick"]])
+    # What comes later depends on the build, so look at games that share it.
+    path = [k for k in path if k]
+    same, steps = lists.follows(rows, path)
+    first = [r for r in rows if r.majors and r.majors[0][1] == path[0]] if path else []
+    branches = []
+    if not path and slots and slots[0]["status"] == "ok":  # split at the first item: one list per option
+        for o in slots[0]["options"]:
+            if o["n"] >= config.MIN_PICKS:
+                mine = [r for r in rows if r.majors and r.majors[0][1] == o["id"]]
+                branches.append({"after": o["id"], "games": len(mine), "next": lists.next_item(mine), "later": lists.later_items(mine, [o["id"]]), "shard": lists.shard(mine)})
     m1, m2 = (slim(e.recommend((m, *key))) for m in ("max1", "max2"))
     out = {
         "games": len(rows), "wins": int(sum(r.win for r in rows)), "players": len({r.who for r in rows}),
-        "start": start_data(e, key, rows), "early": lists.small_items(rows), "boots": boots | {"never": lists.no_boots(rows)},
-        "slots": slots, "later": lists.later_items(rows, set(path), boots.get("pick")), "shard": lists.shard(rows),
+        "start": start_data(e, key, rows), "early": lists.small_items(first if len(first) >= config.MIN_DECISIONS else rows), "boots": boots | {"never": lists.no_boots(rows)},
+        "slots": slots, "later": lists.later_items(same, path) | {"steps": steps}, "shard": lists.shard(same), "branches": branches,
         "second": lists.second_build(rows, boots.get("pick")), "against": lists.own_answers(rows, pairs),
         "max1": m1, "max2": m2, "skills": lists.ability_table(rows, m1.get("pick"), m2.get("pick")),
         "talents": [slim(e.recommend(("talent", h, pos, t))) for t in (1, 2, 3, 4)],
@@ -85,11 +97,13 @@ def start_data(e: Engine, key, rows) -> dict:
             (full, n), = Counter(group).most_common(1)
             extra = Counter(k for s in group for k in Counter(s) - core)
             o["cost"] = cost(o["id"])
+            o["within"] = sum(Counter(s) >= core for s in sets)  # every start that holds these items
+            o["rest"] = any(core < Counter(x["id"]) for x in rec["options"] if x["id"] != DIFFER)
             o["full"] = {"id": name(full), "n": n, "cost": cost(full)}
             o["added"] = [{"id": k, "n": m, "share": round(m / len(group), 3)} for k, m in extra.most_common(8) if m / len(group) >= 0.10 and m >= 5]
         for o in rec["options"]:
             o["id"] = name(o["id"])
-        rec |= {k: name(rec[k]) for k in ("pick", "common", "rival")} | {
+        rec |= {k: name(rec[k]) for k in ("pick", "common", "rival", "strongest")} | {
             "order": [name(x) for x in rec["order"]], "beats": [[name(x) for x in p] for p in rec["beats"]]}
     # Mids start with little and keep the rest for Bottle.
     left = [600 - cost(s) for r in rows if (s := start_items(r))]

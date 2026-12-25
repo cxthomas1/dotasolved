@@ -251,6 +251,10 @@ def test_starts_are_grouped_by_how_common_they_are():
     sets = [a] * 40 + [("branches", "branches", "tango", "ward")] * 20 + [b] * 35 + [(f"x{i}",) for i in range(5)]
     got = start_cores(sets, 30)
     assert got[:60] == [a] * 60 and got[60:95] == [b] * 35 and got[95:] == [None] * 5
+    mixed = start_cores(sets + [a + b] * 10, 30)
+    assert mixed[-10:] == [None] * 10 and mixed[:95] == got[:95]  # fits two kinds, so it speaks for neither
+    small = start_cores([a] * 50 + [("tango", "ward")] * 40, 30)
+    assert small[-1] == ("tango", "ward") or small[-1] == ("tango",)  # a smaller kind inside a bigger one stays
 
 
 def test_starts_outside_the_common_kinds_are_compared_but_never_advised():
@@ -280,10 +284,10 @@ def test_boots_are_guessed_only_when_the_game_ended_right_after_the_part():
 
 def test_later_items_leave_out_parts_upgraded_soon_and_steps_of_the_build():
     rows = [Fake([(600, "blink"), (1200, "yasha"), (1400, "manta"), (1900, "lesser_crit")]) for _ in range(60)]
-    got = later_items(rows, {"blink"}, None)
+    got = later_items(rows, ["blink"])
     assert [x["id"] for x in got["items"]] == ["manta", "lesser_crit"] and got["n"] == 60
     assert got["items"][0]["by25"] == 1 and got["items"][1]["by25"] == 0
-    assert later_items(rows[:20], set(), None)["items"] == []
+    assert later_items(rows[:20], [])["items"] == []
 
 
 def test_small_items_show_copies_and_what_they_become():
@@ -320,7 +324,7 @@ def test_a_move_during_the_patch_changes_the_common_pick():
     lab = ["a" if i < 450 or i % 5 == 0 else "b" for i in range(n)]
     d = Decision(("max1", 1, 1), "max1", lab, np.zeros(n), np.full(n, .5), list(range(n)), match=np.arange(n))
     e._watch_trend(d)
-    assert e.trend[d.key]["now"] == "b" and e.trend[d.key]["before"] == "a"
+    assert e.trend[d.key]["lead"] == "b"
     trend, e = e.trend, bare([d])
     e.trend = trend
     assert e.recommend(d.key)["pick"] == "b" and e.recommend(d.key)["common"] == "b"
@@ -328,8 +332,43 @@ def test_a_move_during_the_patch_changes_the_common_pick():
     e.start, e.last, e.trend = {i: i * 28 * day // n for i in range(n)}, 28 * day, {}
     e._watch_trend(steady)
     assert not e.trend
+    close = Decision(d.key, "max1", ["a" if i < 450 or i % 2 else "b" for i in range(n)], d.resid, d.chance, d.player, match=d.match)
+    e._watch_trend(close)
+    assert e.trend[d.key]["moved"] in "ab" and e.trend[d.key]["lead"] == "a"  # an even last week changes nothing
 
 
 def test_a_clear_loser_is_named_even_when_the_pick_is_neither():
     r = judged({"a": 1500, "b": 1000, "c": 900}, key=("talent", 1, 1), gain={"b": .12, "c": -.12, "a": .06})
     assert ("b", "c") in r["beats"] and ("c", "b") not in r["beats"]
+
+
+def test_a_talent_is_judged_with_the_heros_other_positions():
+    """Good in one position by luck and flat in the two others: no reason to overrule."""
+    lucky = [choice({"a": 90, "b": 60}, key=("talent", 1, p, 1), seed=p) for p in (1, 2, 3)]
+    b = np.array([l == "b" for l in lucky[0].label])
+    for d in lucky[1:]:
+        d.resid[:] = np.arange(150) % 2 - .5
+    lucky[0].resid[:] = np.where(b, np.arange(150) % 4 > 0, np.arange(150) % 2 > 0) - .5
+    f = lambda ds: fit_family(ds, np.eye(len(TAUS))[4])[0][0]
+    better = lambda fit: fit.prob_above(fit.pair(fit.labels.index("b"), fit.labels.index("a")))
+    assert better(f(lucky[:1])) > better(f(lucky)) + .02
+    start = [Decision(("start", *d.key[1:]), "start", d.label, d.resid, d.chance, d.player, match=d.match) for d in lucky]
+    assert better(f(start[:1])) == pytest.approx(better(f(start)))  # other kinds stay apart
+
+
+def test_points_in_attributes_are_part_of_the_order():
+    a, b, c = load()["heroes"]["18"]["abilities"][:3]
+    rows = [Fake([], hero=18, skills=[a, b, a, 730, a, a, 999999]) for _ in range(40)]
+    assert [s["id"] for s in ability_table(rows, None, None)["steps"]] == [a, b, a, 730, a, a]
+
+
+def test_no_much_better_option_needs_both_scorings():
+    n = 6000
+    key, lab = ("item", 1, 1, 1), ["a", "b"] * (n // 2)
+    flat, up = np.tile([.5, .5, -.5, -.5], n // 4), np.tile([.5, .5, -.5, .5], n // 4)
+    make = lambda k, res: Decision((k, *key[1:]), k, lab, res * 1.0, np.full(n, .5), list(range(n)), match=np.arange(n))
+    a, b = make("item", flat), make("item_done", up)
+    e = bare([a]); two = bare([b])
+    e.fits |= two.fits; e.at |= two.at; e.decisions |= two.decisions
+    r = e.recommend(key)
+    assert r["pick"] == "a" and r["reason"] == "unclear"  # the finish score says b is far better

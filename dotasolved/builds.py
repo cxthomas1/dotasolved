@@ -51,6 +51,7 @@ class Engine:
         self.learned: dict[str, np.ndarray] = {}  # how much options differ, per family
         self.asked: Counter = Counter()  # games behind each decision, also when too few to fit
         self.trend: dict[tuple, dict] = {}
+        self.lead: dict[tuple, np.ndarray] = {}
         self.slot_info: dict[tuple, list] = defaultdict(list)
         self.skill = self._player_sd()
 
@@ -64,6 +65,7 @@ class Engine:
         count = Counter(o for _, o, _ in picks)
         label = [o if count[o] >= config.MIN_OPTION else OTHER for _, o, _ in picks]
         chance = self.base.predict_many([(r.g, r.i, t) for r, _, t in picks])
+        self.lead[key] = np.array([r.g.side[r.i] * r.g.g[max(r.g.at(t), 0)] for r, _, t in picks])  # team, thousand gold
         win = np.array([r.win for r, _, _ in picks])
         return Decision(key, family, label, win - chance, chance, [r.who for r, _, _ in picks], frozenset([OTHER]),
                         match=np.array([r.g.id for r, _, _ in picks]), skill=self.skill)
@@ -94,8 +96,9 @@ class Engine:
         return float(np.sqrt(np.clip(both / pairs if pairs >= 200 else 0.01, 0.05 ** 2, 0.15 ** 2)))
 
     def _watch_trend(self, d: Decision):
-        """Do players move from one option to another during the patch? Then the common pick is what they
-        take now. The win comparison still uses all games: a week alone is too few."""
+        """Do players move from one option to another during the patch? Then the page says so, and if another
+        option leads by more than luck in the last days, that one is the common pick. The win comparison
+        still uses all games: a week alone is too few."""
         t = np.array([self.start[m] for m in d.match]) / DAY
         lab = np.array([str(l) for l in d.label])
         now = t > self.last / DAY - config.TREND_DAYS
@@ -109,13 +112,17 @@ class Engine:
                 z[s] = ((t - t.mean()) * (y - y.mean())).sum() / (t.std() * np.sqrt(y.mean() * (1 - y.mean()) * len(y)))
         if not z or max(map(abs, z.values())) < config.TREND_Z:
             return
-        early = t < np.median(t)
         share = lambda m: {named[s]: float((lab[m] == s).mean()) for s in named}
-        recent, before = share(now), share(early)
-        new, old = max(recent, key=recent.get), max(before, key=before.get)
-        if new != old:
-            self.trend[d.key] = {"now": new, "before": old, "n": int(now.sum()), "days": config.TREND_DAYS,
-                                 "recent": recent, "early": before}
+        recent, early, whole = share(now), share(t < np.median(t)), share(t > 0)
+        moved = {l: recent[l] - whole[l] for l in recent if abs(z.get(str(l), 0)) >= config.TREND_Z}
+        if max(map(abs, moved.values())) < 0.10:
+            return
+        lead, old = max(recent, key=recent.get), max(whole, key=whole.get)
+        n = now.sum()
+        if (recent[lead] - recent[old]) * n < np.sqrt((recent[lead] + recent[old]) * n):
+            lead = old  # too close to call
+        self.trend[d.key] = {"lead": lead, "moved": max(moved, key=lambda l: abs(moved[l])), "n": int(n),
+                             "days": config.TREND_DAYS, "recent": recent, "early": early}
 
     # --- each part of a build -----------------------------------------------
     def _neutral_tiers(self) -> dict[str, int]:
@@ -195,19 +202,17 @@ class Engine:
         self.add(self.decision(("boots_done", h, pos), "boots_done", [(r, o, t) for r, o, _, t in done]))
 
     def _step(self, key, slot, have):
-        """Games at item step `slot`. From step 3 on, one earlier item may differ from the build: asking for
-        the exact set would throw most games away. A next item that is already in the build is no answer."""
+        """Games at item step `slot`: those that own exactly the items above it. Letting one item differ would
+        keep more games, but their next item often completes the odd one and is no answer for this build."""
         done, pending = [], []
         for r in self.rows[key]:
             m = r.majors
-            owned = {k for _, k in m[:slot - 1]}
-            if len(owned) < slot - 1 or len(owned & have) < slot - 1 - (slot >= 3):
+            if len(m) < slot - 1 or {k for _, k in m[:slot - 1]} != have:
                 continue
             since = m[slot - 2][0] if slot > 1 else FIRST_ITEM_FROM
             if len(m) >= slot:
                 t, k = m[slot - 1]
-                if k not in have:
-                    done.append((r, k, min(since, t), t))
+                done.append((r, k, min(since, t), t))
             elif r.g.dur > since:
                 pending.append((r, since))
         return done, pending
@@ -262,14 +267,15 @@ class Engine:
             return none | {"limit": "picks", "keep": keep, "keep_leads": keep > max([f.n[i] for i in can], default=0)}
         trend = self.trend.get(key)
         common = max(can, key=lambda i: f.n[i])
-        if trend and trend["now"] in f.labels and enough(f.labels.index(trend["now"])):
-            common = f.labels.index(trend["now"])
+        if trend and trend["lead"] in f.labels and enough(f.labels.index(trend["lead"])):
+            common = f.labels.index(trend["lead"])
         if not enough(common):
             return none | {"limit": "players"}
         in_g = {i: g.labels.index(l) for i, l in enumerate(f.labels) if l in g.labels} if g else {}
 
-        def sure(i, j, x=0.0, view="both", alone=False):
-            """Probability that i beats j by more than x: the lower of the two scorings."""
+        def sure(i, j, x=0.0, view="both", alone=False, both=min):
+            """Probability that i beats j by more than x: the lower of the two scorings. To claim that i does
+            not, take the higher one (`both=max`)."""
             def p(fit, a, b):
                 if not alone:
                     return fit.prob_above(fit.pair(a, b), x)
@@ -278,7 +284,7 @@ class Engine:
             first = p(f, i, j)
             if not two or view == "opening":
                 return first
-            return min(first, p(g, in_g[i], in_g[j])) if i in in_g and j in in_g else min(first, 0.5)
+            return both(first, p(g, in_g[i], in_g[j]) if i in in_g and j in in_g else 0.5)
 
         better = {i: sure(i, common) for i in can if i != common and enough(i)}
         pick = max(better, key=better.get) if better and max(better.values()) >= config.SWITCH_PROB else common
@@ -298,7 +304,7 @@ class Engine:
             grade, reason = "untested", "standard" if share >= 0.8 else "scattered"
         elif any(sure(i, pick) >= config.SWITCH_PROB for i in tested):
             grade, reason = "low", "worse"
-        elif all(sure(i, pick, config.MUCH, alone=True) <= 1 - config.SWITCH_PROB for i in tested):
+        elif all(sure(i, pick, config.MUCH, alone=True, both=max) <= 1 - config.SWITCH_PROB for i in tested):
             grade, reason = "medium", "close"
         else:
             grade, reason = "low", "unclear"
@@ -306,7 +312,8 @@ class Engine:
         rival = max(tested or rivals, key=lambda i: f.n[i], default=None)
         return {"status": "ok", "n": int(f.n.sum()), "pick": f.labels[pick], "common": f.labels[common], "share": share,
                 "picks": int(f.n[pick]), "players": int(f.players[pick]), "grade": grade, "reason": reason,
-                "p_best": beats[worst] if worst is not None else None, "tested": bool(tested), "switched": pick != common,
+                "p_best": beats[worst] if worst is not None else None,
+                "strongest": f.labels[worst] if worst is not None else None, "tested": bool(tested), "switched": pick != common,
                 "rival": None if rival is None else f.labels[rival],
                 "beats": [(f.labels[i], f.labels[j]) for i in named for j in named if i != j and enough(i) and enough(j)
                           and DIFFER not in (f.labels[i], f.labels[j]) and sure(i, j) >= config.SWITCH_PROB],

@@ -7,9 +7,10 @@ from pathlib import Path
 
 from . import config
 from .constants import load
+from .games import ATTRIBUTES
 from .results import collect
 
-ABILITY_KEYS = ("id", "pick", "common", "order", "first", "rival", "or", "now", "before")
+ABILITY_KEYS = ("id", "pick", "common", "order", "first", "rival", "strongest", "or", "lead", "moved")
 TEMPLATE = Path(__file__).with_name("page.html")
 
 
@@ -24,6 +25,8 @@ def names(data: dict) -> dict:
                     for one in v if isinstance(v, (list, tuple)) else [v]:
                         if isinstance(one, int) and str(one) in c["abilities"]:
                             abilities[one] = c["abilities"][str(one)]
+                        elif one == ATTRIBUTES:
+                            abilities[one] = {"name": "Attributes"}
                 walk(v)
         elif isinstance(x, (list, tuple)):
             for v in x:

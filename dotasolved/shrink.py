@@ -5,8 +5,10 @@ Model for a decision with options i = 1..K (say, the first big item on Juggernau
 `mu` is free, so only differences between options matter. Two kinds of decision:
 
 * Own (starts, boots, abilities, talents): effect_i ~ Normal(0, tau^2). Every decision has its own tau.
-  How common each size of tau is, is learned from all heroes. Most choices hardly matter and a few
-  matter a lot, and this lets those few through.
+  How common each size of tau is, starts from GUESS and is updated from all heroes. Most choices hardly
+  matter and a few matter a lot, and this lets those few through. For talents and the first ability to
+  max, one hero's positions are fitted together: a talent that is good for him as a mid is probably good
+  for him as a carry too (correlation ALIKE).
 * Shared (items, neutral items): effect_i = item_i + hero_i. The first part is common to all heroes in the
   position, the second is this hero's own. Both sizes are learned together and averaged over.
 
@@ -27,6 +29,8 @@ GUESS_WEIGHT = 20  # counts as this many decisions
 HERO = np.array([0.0, 0.0025, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.04, 0.06, 0.08])
 ITEM = np.array([0.0, 0.0025, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03])
 HERO_SCALE, ITEM_SCALE = 0.03, 0.02  # half-normal priors: large true differences are rare
+ALIKE = 0.8
+ACROSS = ("talent", "max1", "max1_done")  # kinds where a hero's positions inform each other
 FLAT = 1.0  # variance of mu: effectively unknown
 
 
@@ -122,18 +126,30 @@ class Fit:
         return a
 
 
-def _own(rows, learned):
-    """Every decision has its own tau; `learned` is how common each tau is."""
-    post, ll = [], np.zeros((len(rows), len(TAUS)))
-    for r, (labels, n, mean, se2, who) in enumerate(rows):
-        K, per = len(labels), []
+def _own(rows, groups, leftovers, learned):
+    """Every group of decisions has its own tau; `learned` is how common each tau is. A group is one
+    decision, or the same decision in several positions of one hero."""
+    members = defaultdict(list)
+    for i, g in enumerate(groups):
+        members[g].append(i)
+    members, post = list(members.values()), [None] * len(rows)
+    ll = np.zeros((len(members), len(TAUS)))
+    for r, ix in enumerate(members):
+        labels, mean, se2 = ([x for i in ix for x in rows[i][k]] for k in (0, 2, 3))
+        where = np.repeat(np.arange(len(ix)), [len(rows[i][0]) for i in ix])
+        mean, same = np.array(mean), where[:, None] == where
+        like_ = np.array([[a == b and a not in leftovers for b in labels] for a in labels])
+        R = np.where(same, np.eye(len(labels)), ALIKE * like_)
+        per = []
         for t, tau in enumerate(TAUS):
-            S = tau ** 2 * np.eye(K) + FLAT + np.diag(se2)
+            G, S = tau ** 2 * R, tau ** 2 * R + FLAT * same + np.diag(se2)
             Si = np.linalg.inv(S)
-            per.append((tau ** 2 * Si @ mean, tau ** 2 * np.eye(K) - tau ** 4 * Si))
-            if K > 1:
+            per.append((G @ Si @ mean, G - G @ Si @ G))
+            if len(labels) > len(ix):
                 ll[r, t] = -0.5 * (np.linalg.slogdet(S)[1] + mean @ Si @ mean)
-        post.append(per)
+        for k, i in enumerate(ix):
+            at = np.flatnonzero(where == k)
+            post[i] = r, [(m[at], C[np.ix_(at, at)]) for m, C in per]
     like = np.exp(ll - ll.max(1, keepdims=True)) if len(rows) else ll
     if learned is None:
         learned = GUESS
@@ -146,7 +162,7 @@ def _own(rows, learned):
                 break
     w = like * learned
     w = w / w.sum(1, keepdims=True)
-    return [[(wi, m, C) for wi, (m, C) in zip(w[r], post[r])] for r in range(len(rows))], learned
+    return [[(wi, m, C) for wi, (m, C) in zip(w[r], per)] for r, per in post], learned
 
 
 def _shared(rows, groups, leftovers, learned):
@@ -196,10 +212,11 @@ def _shared(rows, groups, leftovers, learned):
 
 def fit_family(decisions: list[Decision], learned: np.ndarray | None = None, shared: bool = False):
     """Fit every decision of one kind. `learned` reuses sizes found elsewhere instead of learning them."""
-    rows = [d.summary() for d in decisions]
+    rows, leftovers = [d.summary() for d in decisions], {l for d in decisions for l in d.pooled}
     if shared:
-        leftovers = {l for d in decisions for l in d.pooled}
         parts, learned = _shared(rows, [d.key[2:] for d in decisions], leftovers, learned)
     else:
-        parts, learned = _own(rows, learned)
+        # keys are (kind, hero, position, ...)
+        groups = [(d.key[1], *d.key[3:]) if d.key[0] in ACROSS else d.key for d in decisions]
+        parts, learned = _own(rows, groups, leftovers, learned)
     return [Fit(l, n, m, se2, who, p) for (l, n, m, se2, who), p in zip(rows, parts)], learned

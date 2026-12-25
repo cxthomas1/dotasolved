@@ -8,11 +8,13 @@ import numpy as np
 
 from . import config
 from .constants import BOOTS, EXTRAS, item_class, load
-from .games import Row, ability_points, first_boots, first_maxed, maxed
+from .games import ATTRIBUTES, Row, ability_points, first_boots, first_maxed, maxed
 
 HELD = 600                 # a big item counts as part of the build if it was used this long before an upgrade
 LATER_FLOOR = 0.12
-MIN_LATE = 50              # games of 35 minutes needed for a list of later items
+LONG = 2100                # later items are counted in games of 35 minutes or more
+ENOUGH_LATE = 60           # that many of them, or the list looks at games that share fewer steps
+BIG_LEAD = 3.0             # thousand gold
 ROLES = {1: "core", 2: "core", 3: "core", 4: "support", 5: "support"}
 ANSWER_BY = 1800
 ANSWERS_BESIDE = {"dust", "monkey_king_bar"}
@@ -33,43 +35,57 @@ def _first(r: Row, wanted, by=None) -> dict[str, int]:
 
 def _held(r: Row) -> dict[str, int]:
     """Big items and when they were finished, without parts that were upgraded soon after."""
-    items, big = load()["items"], _first(r, lambda k: item_class().get(k) == "major")
+    items, big = load()["items"], _first(r, lambda k: item_class().get(k) == "major" and k != "aghanims_shard")
     return {k: t for k, t in big.items()
             if not any(k in items[k2]["parts"] and 0 <= t2 - t < HELD for k2, t2 in big.items() if k2 != k)}
 
 
-def owned(rows: list[Row], item: str, at=2100) -> dict | None:
+def follows(rows: list[Row], path: list[str]) -> tuple[list[Row], int]:
+    """Games that share the build, as many steps of it as still leave enough long games. What the others
+    buy later belongs to another build."""
+    for steps in range(len(path), 0, -1):
+        same = [r for r in rows if {k for _, k in r.majors[:steps]} == set(path[:steps])]
+        if sum(r.g.dur >= LONG for r in same) >= ENOUGH_LATE:
+            return same, steps
+    return rows, 0
+
+
+def owned(rows: list[Row], item: str) -> dict | None:
     """Share of the long games in which the item was bought by minute 35."""
-    late = [r for r in rows if r.g.dur >= at]
-    n = sum(any(k == item and t <= at for t, k in r.buys) for r in late)
-    return {"n": len(late), "share": round(n / len(late), 3)} if len(late) >= MIN_LATE else None
+    late = [r for r in rows if r.g.dur >= LONG]
+    n = sum(any(k == item and t <= LONG for t, k in r.buys) for r in late)
+    return {"n": len(late), "share": round(n / len(late), 3)} if len(late) >= config.MIN_PICKS else None
 
 
-def later_items(rows: list[Row], path: set, boots: str | None) -> dict:
-    """Big items that are not a step of the build, by the time they are usually finished."""
-    same = [r for r in rows if (b := first_boots(r)) and b[1] == boots]
-    if sum(r.g.dur >= 2100 for r in same) >= 100:
-        rows = same  # other boots often mean another build
-    else:
-        boots = None
-    late, mid = ([r for r in rows if r.g.dur >= t] for t in (2100, 1500))
-    if len(late) < MIN_LATE:
-        return {"n": len(late), "items": [], "boots": None}
+def later_items(rows: list[Row], path: list[str]) -> dict:
+    """Big items beside the steps of the build, by the time they are usually finished. All shares come from the
+    same games, those that reached minute 35, so they can only grow with time."""
+    late = [r for r in rows if r.g.dur >= LONG]
+    if len(late) < config.MIN_PICKS:
+        return {"n": len(late), "items": []}
     got = defaultdict(list)
     for r in late:
         for k, t in _held(r).items():
-            if t <= 2100 and k not in path and k != "aghanims_shard":
+            if k not in path:
                 got[k].append(t)
-    early = Counter(k for r in mid for k, t in _held(r).items() if t <= 1500)
-    out = [{"id": k, "n": len(ts), "by35": round(len(ts) / len(late), 3), "by25": round(early[k] / len(mid), 3), **minutes(ts)}
+    by = lambda ts, at: round(sum(t <= at for t in ts) / len(late), 3)
+    out = [{"id": k, "n": len(ts), "by25": by(ts, 1500), "by35": by(ts, LONG), "end": by(ts, 1e9), **minutes(ts)}
            for k, ts in got.items() if len(ts) >= max(LATER_FLOOR * len(late), 5)]
-    return {"n": len(late), "boots": boots, "items": sorted(out, key=lambda x: x["med"])}
+    return {"n": len(late), "items": sorted(out, key=lambda x: x["med"])[:14]}
+
+
+def next_item(rows: list[Row]) -> dict | None:
+    """The second big item, in games that got that far."""
+    two = [r.majors[1][1] for r in rows if len(r.majors) > 1]
+    if len(two) < config.MIN_PICKS:
+        return None
+    return {"n": len(two), "items": [{"id": k, "share": round(n / len(two), 3)} for k, n in Counter(two).most_common(3) if n >= 0.1 * len(two)]}
 
 
 def shard(rows: list[Row]) -> dict | None:
     late = [r for r in rows if r.g.dur >= 1800]
     ts = [t for r in late if (t := _first(r, lambda k: k == "aghanims_shard").get("aghanims_shard")) is not None]
-    return {"n": len(late), "share": round(len(ts) / len(late), 3), **minutes(ts)} if len(late) >= MIN_LATE and len(ts) >= 10 else None
+    return {"n": len(late), "share": round(len(ts) / len(late), 3), **minutes(ts)} if len(late) >= config.MIN_PICKS and len(ts) >= 10 else None
 
 
 def small_items(rows: list[Row], by=900, floor=0.15) -> list[dict]:
@@ -93,7 +109,7 @@ def small_items(rows: list[Row], by=900, floor=0.15) -> list[dict]:
 
 def support_spending(rows: list[Row], by=900) -> dict | None:
     rows = [r for r in rows if r.g.dur >= by]
-    if len(rows) < MIN_LATE:
+    if len(rows) < config.MIN_PICKS:
         return None
     n = lambda k: [sum(k2 == k and t <= by for t, k2 in r.buys) for r in rows]
     return {"n": len(rows), "observer": round(float(np.mean(n("ward_observer"))), 1), "sentry": round(float(np.mean(n("ward_sentry"))), 1),
@@ -106,21 +122,23 @@ def no_boots(rows: list[Row]) -> dict:
 
 
 def second_build(rows: list[Row], boots: str | None) -> dict | None:
-    """Another pair of boots that many players take and that leads to clearly different items."""
+    """Other boots, or none, that many players take and that go with clearly different items."""
     by = defaultdict(list)
     for r in rows:
-        if b := first_boots(r):
-            by[b[1]].append(r)
+        if r.g.dur >= LONG:
+            b = first_boots(r)
+            by[b[1] if b else "none"].append(r)
     total = sum(map(len, by.values()))
+    share = lambda games: {k: n / len(games) for k, n in Counter(k for r in games for k, t in _held(r).items() if t <= LONG).items()}
     for other, rs in sorted(by.items(), key=lambda x: -len(x[1])):
-        if other == boots or boots not in by or len(rs) < max(100, 0.2 * total):
+        if other == boots or boots not in by or len(rs) < max(ENOUGH_LATE, 0.15 * total):
             continue
-        share = lambda games: (lambda late: {k: n / len(late) for k, n in Counter(k for r in late for k, t in _held(r).items() if t <= 2100).items()}
-                               if late else {})([r for r in games if r.g.dur >= 2100])
         mine, base = share(rs), share(by[boots])
-        items = [{"id": k, "share": round(v, 3), "usual": round(base.get(k, 0), 3)} for k, v in mine.items() if v - base.get(k, 0) >= 0.3]
+        items = [{"id": k, "share": round(mine.get(k, 0), 3), "usual": round(base.get(k, 0), 3)} for k in {*mine, *base}
+                 if abs(mine.get(k, 0) - base.get(k, 0)) >= 0.2]
         if items:
-            return {"boots": other, "n": len(rs), "share": round(len(rs) / total, 3), "items": sorted(items, key=lambda x: -x["share"])}
+            return {"boots": other, "n": len(rs), "share": round(len(rs) / total, 3),
+                    "items": sorted(items, key=lambda x: x["usual"] - x["share"])[:6]}
     return None
 
 
@@ -147,7 +165,7 @@ def ability_table(rows: list[Row], first, second) -> dict:
         got, out = Counter(), []
         for s in steps:
             got[s["id"]] += 1
-            if got[s["id"]] == 4:
+            if got[s["id"]] == 4 and s["id"] != ATTRIBUTES:
                 out.append(s["id"])
         return out
     steps = walk([ability_points(r) for r in games])
@@ -160,15 +178,16 @@ def ability_table(rows: list[Row], first, second) -> dict:
             "point15": 18 if len(late) >= 10 and np.mean(np.array(late) == 14) >= 0.5 else None}
 
 
-def by_state(d, labels) -> list[dict]:
-    """Options that players take much more often when ahead, or when behind, at the moment of choice."""
-    lab, ahead = np.array([str(l) for l in d.label]), d.chance >= 0.5
-    a, b, out = ahead.sum(), (~ahead).sum(), []
-    if min(a, b) < 50:
+def by_state(d, lead, labels) -> list[dict]:
+    """Options that players take much more often when their team is far ahead in gold, or far behind, at the
+    moment of choice."""
+    lab, ahead, behind, out = np.array([str(l) for l in d.label]), lead >= BIG_LEAD, lead <= -BIG_LEAD, []
+    a, b = ahead.sum(), behind.sum()
+    if min(a, b) < 40:
         return out
     for l in labels:
         y = lab == str(l)
-        pa, pb, p = y[ahead].mean(), y[~ahead].mean(), y.mean()
+        pa, pb, p = y[ahead].mean(), y[behind].mean(), y[ahead | behind].mean()
         if abs(pa - pb) >= 0.12 and abs(pa - pb) >= 3 * np.sqrt(p * (1 - p) * (1 / a + 1 / b)):
             out.append({"id": l, "ahead": round(float(pa), 3), "behind": round(float(pb), 3)})
     return out
@@ -212,13 +231,19 @@ def answers(all_rows: dict) -> dict:
 
 def own_answers(rows: list[Row], pairs: list[dict]) -> list[dict]:
     """The role's answers that this hero really uses, with the hero's own numbers where there are enough.
-    An item that most games have anyway is no answer to anyone."""
+    An item that most games have anyway is no answer to anyone, and a hero whose own games go the other way
+    is an exception to the rule."""
     out = []
     has = [set(_first(r, lambda k: True, ANSWER_BY)) for r in rows]
     foes = [{p["h"] for p in r.g.rec["players"] if p["rad"] != r.p["rad"]} for r in rows]
     for x in pairs:
-        buys = np.array([x["item"] in s for s in has])
-        against = np.array([x["enemy"] in f for f in foes])
-        if 0.03 <= buys.mean() <= 0.6 or (buys.mean() < 0.03 and against.sum() >= 10 and buys[against].mean() >= 0.15):
-            out.append(x | ({"own_n": int(against.sum()), "own": round(float(buys[against].mean()), 3)} if against.sum() >= 20 else {}))
-    return out[:12]
+        buys, against = np.array([x["item"] in s for s in has]), np.array([x["enemy"] in f for f in foes])
+        n, more = int(against.sum()), x["rate"] > x["usual"]
+        own, rest = (buys[against].mean() if n else 0), (buys[~against].mean() if n < len(rows) else 0)
+        if not (0.03 <= buys.mean() <= 0.6 or (buys.mean() < 0.03 and n >= 10 and own >= 0.15)) or (n >= 30 and (own > rest) != more):
+            continue
+        if x["item"] == "dust" and not more:
+            continue  # less Dust only means that nobody hides
+        out.append(x | ({"own_n": n, "own": round(float(own), 3)} if n >= 20 else {}))
+    # Dust has one obvious use against many heroes, so it must not crowd out the rest.
+    return [x for x in out if x["item"] != "dust"][:12] + [x for x in out if x["item"] == "dust"][:12]

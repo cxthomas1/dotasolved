@@ -84,26 +84,29 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
    cannot overrule.
 5. **Never name a choice after a later purchase.** A finished Yasha is its own step and Manta the next one,
    however fast it came. Merging them made upgrades look 9 to 20 points better than they are.
-6. **Partial pooling, with the strength learned.** Starts, boots, abilities and talents: each decision has its own
-   spread between options, and how common each spread is, is learned from all heroes. Items and neutral items:
-   effect = item-wide part + this hero's part, both sizes learned together. One player's games count for less
-   than separate players' games. The page also shows the range without any pooling.
+6. **Partial pooling.** Starts, boots, abilities and talents: each decision has its own spread between options. How common
+   each spread is starts from a guess (`GUESS` in `shrink.py`) that the games have hardly changed yet. Talents and the first
+   maxed ability are fitted over all of a hero's positions together (correlation 0.8). Items and neutral items:
+   effect = item-wide part + this hero's part, both sizes learned. One player's games count for less than separate
+   players' games. The page also shows the range without any pooling.
 7. **Starts are grouped by shared items.** Exact sets are too rare. Take the common core of all starts, then the
-   core of what is left, up to four. Groups are chosen by popularity only, never by results.
-8. **Item steps stop at a split.** From step 3 on, one earlier item may differ. If the pick has under half the games
-   and nothing is better, the page shows the options side by side and the steps end. Later items are a list with
-   times, not advice. Aghanim's Shard, Moon Shard and the Scepter blessing take no slot and are no step.
+   core of what is left. A start that fits two kinds counts for neither, or the order of sorting decides which looks
+   better. Kinds are chosen by popularity only, never by results.
+8. **Item steps stop at a split.** A step looks at games that own exactly the items above it. If the pick has under half
+   the games and nothing is better, the page shows the options side by side and the steps end. Later items come from
+   games that share the build and are a list with times, not advice. Upgrades keep their slot number. Aghanim's Shard,
+   Moon Shard and the Scepter blessing take no slot and are no step.
 9. **Unfinished items count if the parts fit one option.** That is about one unfinished game in six, and never Blink.
    The rest are left out, and those are mostly losses. Boots count only if the game ended within 3 minutes of the part.
-10. **Trend.** If an option's popularity moves by more than 3.5 standard errors during the patch, the common pick is what players
-    took in the last 7 days. The win comparison still uses all games.
+10. **Trend.** The page reports an option whose popularity moves by more than 3.5 standard errors and 10 points. If another
+    option leads by more than luck in the last 7 days, that is the common pick. The win comparison still uses all games.
 11. **Grades.** High: beats every alternative at 95%. Medium: the same at 90%, or beats the common pick at 90%, or this
     hero's own games make a 5-point better alternative unlikely (under 10%). Low: cannot separate. Untested: no
     alternative has 30 games. Not enough data: under 100 games at the decision, or no option with 30 games by 10 players.
 12. **Checks, all printed on the page.** Calibration on unseen matches. Placebo: picks shuffled, how many common picks
-    still get replaced. Detection rate: shuffled picks with a planted gain of 5 or 10 points, how often it is found.
-    Replication: the best-looking option in half the matches is tested in the other half, with everything learned
-    in the first half. None of them can see why a player chose an item, so the page also shows how often the two
+    still get replaced. Detection rate: shuffled picks with a planted gain of 5 or 10 points for one hero, how often it is
+    found. Replication: the best-looking option in half the matches is tested in the other half, beside what shuffled picks
+    would promise. None of them can see why a player chose an item, so the page also shows how often the two
     scorings disagree. `tests/sim.py` has matches with known item effects, and with players who change plan.
 
 Results are associations, not proof. Players buy in answer to enemy heroes and the model only partly sees it.
@@ -111,7 +114,11 @@ Results are associations, not proof. Players buy in answer to enemy heroes and t
 **What the sample can settle.** Finding a 5-point gain takes about 5,000 games at one choice, a 10-point gain about 1,500
 (simulated: 35% take the better option, found 8 times in 10). At 500 to 1,000 games a page mostly shows what
 players do. Do not loosen the thresholds to make it look more decisive. The first version replaced 14 common
-picks on the same matches; 4 are left now that luck is measured properly.
+picks on the same matches; 2 are left now that luck is measured properly.
+
+**Tried and dropped.** Win chance 10 to 20 minutes later as the outcome: less noise, but the options it picked did not win more.
+Letting one earlier item differ in an item step: the next item often just completes the odd one. Switching at 85%: twice the
+finds, four times the false alarms.
 
 ## Patch facts that break naive tools (7.42a, from 25 Nov 2026)
 
