@@ -93,4 +93,5 @@ def test_level_times_interpolate():
 
 def test_the_final_inventory_is_kept_without_empty_slots(match):
     match["players"][0].update(item_0=1, item_1=0, item_5=48, backpack_2=36)
-    assert normalize(match, 75)["players"][0]["end"] == [1, 48, 36]
+    p = normalize(match, 75)["players"][0]
+    assert p["end"] == [1, 48] and p["bag"] == [36]  # the backpack is no build slot

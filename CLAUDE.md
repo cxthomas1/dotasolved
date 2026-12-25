@@ -41,7 +41,7 @@ features are open: use judgment, and explain any better method in the reply and 
 | `games.py` | what one hero did in one match: item steps, kind of start, ability order |
 | `shrink.py` | compares the options at one decision, with partial pooling |
 | `builds.py` | defines the decisions and turns fits into verdicts |
-| `lists.py` | what players do, without a verdict: later items, small items, answers to enemy heroes |
+| `lists.py` | what players do, without a verdict: later items, the final build, small items, answers to enemy heroes |
 | `checks.py` | placebo, detection rate, replication |
 | `results.py`, `page.py`, `page.html` | page data, the page |
 | `icons.py` | pictures from Valve's server, kept in `data/icons`; not in git, because the artwork is Valve's |
@@ -99,6 +99,10 @@ returns purchases with times, gold lead per minute, skill order, neutral crafts 
    games that share the build and are a list with times, not advice. Upgrades keep their slot number. Aghanim's Shard,
    Moon Shard and the Scepter blessing take no slot and are no step. When all six slots are full, the page says which
    items were gone at the end of the game, counted only in games that bought them.
+   The final build is one real inventory from the longest games that are enough (40 of 50+, 45+, 40+ or 35+ minutes). It is as
+   big as the usual one there, and has most in common with all the others. A part or upgrade of an item counts half, and one
+   item fills one slot. Exact sets hardly repeat, and adding up the most common items can give a mix nobody held. "In place of"
+   needs 3 standard errors and most games without the other: 11 such notes, where shuffled items give 0.25. No advice.
 9. **Unfinished items count if the parts fit one option.** That is about one unfinished game in five, and never Blink.
    The rest are left out, and those are mostly losses. Boots count only if the game ended within 3 minutes of the part.
 10. **Trend.** The page reports an option whose popularity moves by more than 3.5 standard errors and 10 points. If another
