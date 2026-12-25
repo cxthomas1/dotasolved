@@ -8,6 +8,7 @@ from pathlib import Path
 from . import config
 from .constants import load
 from .games import ATTRIBUTES
+from .icons import FOLDER, sheets
 from .results import collect
 
 ABILITY_KEYS = ("id", "pick", "common", "order", "first", "rival", "strongest", "or", "lead", "moved")
@@ -45,8 +46,9 @@ def names(data: dict) -> dict:
     return {"items": items, "abilities": abilities, "heroes": heroes}
 
 
-def render(data: dict) -> str:
-    blob = json.dumps(data | {"names": names(data), "built": int(time.time())}, separators=(",", ":"))
+def render(data: dict, icons: Path = FOLDER) -> str:
+    known = names(data)
+    blob = json.dumps(data | {"names": known, "sheets": sheets(known, icons), "built": int(time.time())}, separators=(",", ":"))
     return TEMPLATE.read_text().replace("/*DATA*/null", blob.replace("<", "\\u003c"))
 
 

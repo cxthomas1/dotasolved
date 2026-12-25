@@ -16,6 +16,7 @@ def main(argv=None):
     sub.add_parser("build", help="rebuild the page from data already on disk, without network")
     sub.add_parser("status", help="show progress and the estimate for full coverage")
     sub.add_parser("constants", help="refresh item, hero and patch constants from npm")
+    sub.add_parser("icons", help="download the pictures of heroes, items and abilities, which build then puts inside the page")
     a = p.parse_args(argv)
     config.load_env()
 
@@ -25,6 +26,15 @@ def main(argv=None):
         print(c["source"], c["patch"]["latest"])
         if c["patch"]["latest"] != config.PATCH:
             print(f"New patch: update PATCH and PATCH_START in config.py (now {config.PATCH}).")
+        return
+    if a.cmd == "icons":
+        from . import icons
+        got = icons.download()
+        print(", ".join(f"{len(v)} {k}" for k, v in got.items()))
+        for k in ("missing", "failed"):
+            if got[k]:
+                print(f"{k}: {', '.join(got[k][:40])}{' ...' if len(got[k]) > 40 else ''}")
+        print("Now run `python -m dotasolved build`, so that the page uses them.")
         return
     from .opendota import Crawler, make_client
     from .store import Store
