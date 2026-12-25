@@ -107,6 +107,17 @@ def test_matches_come_from_every_listed_day(crawl):
     assert set(days) == {0, 1} and min(days.values()) >= 8
 
 
+def test_a_focus_run_stops_when_the_focus_heroes_are_done(crawl):
+    make, _ = crawl
+    c, store = make(per_day=10_000)
+    hero, other = (c.names[n] for n in config.FOCUS[:2])
+    c.stages = [{hero: 20}, {hero: 20, other: 500}]
+    assert c.run(focus_only=True) == "the focus heroes have enough games"
+    assert 20 <= c.have()[hero] < 40  # up to one batch too many, and nothing for the others
+    c.stages[0] = {hero: 100_000}
+    assert c.run(focus_only=True) == "every match with the focus heroes is in"
+
+
 def test_a_day_listed_late_catches_up():
     listed = [(d * 1000 + i, [1], d) for d in range(4) for i in range(100)]
     p = opendota.Picker(listed, Counter(), Counter({0: 60, 1: 60, 2: 60}))

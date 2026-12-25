@@ -11,7 +11,7 @@ Then open `site/index.html`. For a page that carries its own pictures, run `pyth
 `python -m dotasolved build` after it. The page is then one file that works anywhere, also on a phone.
 
 The first day on the free quota fetches about 2,700 matches in an hour. That fills
-most of the plan for five heroes and gives first items for about half of the others. The page needs 200 matches
+most of the plan for five focus heroes and gives first items for about half of the others. The page needs 200 matches
 before it recommends anything.
 
 The pull stops when the daily quota is used up. Run the same command again to go on where it stopped, or use

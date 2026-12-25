@@ -18,6 +18,7 @@ features are open: use judgment, and explain any better method in the reply and 
     pip install -r requirements.txt
     python -m dotasolved run             # pull data (resumes), then build site/index.html
     python -m dotasolved run --wait      # same, but sleeps through daily quota resets until done
+    python -m dotasolved run --focus     # stop when the focus heroes are done. To solve a hero, add it to FOCUS in config.py
     python -m dotasolved run --max-matches 100
     python -m dotasolved build           # rebuild the page from disk, no network
     python -m dotasolved status          # progress and time to full coverage

@@ -147,8 +147,9 @@ class Crawler:
             n.update(json.loads(r[0]))
         return n
 
-    def run(self, max_matches: int | None = None) -> str:
+    def run(self, max_matches: int | None = None, focus_only: bool = False) -> str:
         """Fetch until every hero has enough, the data runs out or the quota does. Returns the reason.
+        `focus_only` stops when the focus heroes have enough.
 
         `max_matches` counts from when this Crawler was made, so it holds across quota stops.
         """
@@ -163,19 +164,19 @@ class Crawler:
             self.resume_at = None
             self.renormalize()
             try:
-                return self._run(max_matches)
+                return self._run(max_matches, focus_only)
             except DailyQuotaExhausted as e:
                 self.resume_at = e.resets_at
                 return str(e)
             except ApiDown as e:
                 return str(e)
 
-    def _run(self, max_matches: int | None) -> str:
+    def _run(self, max_matches: int | None, focus_only: bool) -> str:
         picker = Picker(self.s.todo(), self.have(), self.s.fetched_days())
         size = config.WORKERS_KEYED if self.c.api_key else config.WORKERS
         self.misses = 0
         with ThreadPoolExecutor(size) as threads:
-            for targets in self.stages:
+            for targets in self.stages[:1] if focus_only else self.stages:
                 while picker.short(targets):
                     if max_matches is not None and self.done >= max_matches:
                         return "stopped at --max-matches"
@@ -195,6 +196,8 @@ class Crawler:
                     if self.done // 100 > before // 100:
                         self.log(f"{self.done} matches this run, calls left today: {self.c.limiter.left_today()}, "
                                  + ", ".join(f"{n} {picker.have[self.names[n]]}" for n in config.FOCUS))
+        if focus_only:
+            return "every match with the focus heroes is in" if picker.short(self.stages[0]) else "the focus heroes have enough games"
         return "every match of the patch is in" if picker.short(self.stages[1]) else "every hero has enough games"
 
     def _fetch(self, batch: list[int], picker: Picker, threads: ThreadPoolExecutor) -> None:

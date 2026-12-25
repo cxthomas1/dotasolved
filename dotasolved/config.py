@@ -36,8 +36,9 @@ TARGET_GAMES = 500      # matches wanted per hero
 FOCUS_GAMES = 1000      # and for the focus heroes
 
 # --- crawl order ------------------------------------------------------------
-# Finished first; every other hero follows. One often-picked hero per position, 1 to 5.
-FOCUS = ["Sven", "Void Spirit", "Sand King", "Rubick", "Lion"]
+# Finished first; every other hero follows. One often-picked hero per position, 1 to 5, then heroes the owner asked for.
+# The one furthest from its target is always next, so a new name here catches up first.
+FOCUS = ["Sven", "Void Spirit", "Sand King", "Rubick", "Lion", "Juggernaut", "Bristleback"]
 WORKERS, WORKERS_KEYED = 4, 24  # parallel downloads; the limiter is shared, so this only hides latency
 
 # --- OpenDota ---------------------------------------------------------------
