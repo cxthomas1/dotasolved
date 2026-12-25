@@ -10,7 +10,7 @@ from dotasolved.constants import load
 from dotasolved.builds import DIFFER, KEEP, OTHER, SHARED, Engine
 from dotasolved.checks import placebo, power, replicate
 from dotasolved.games import base_parts, common_core, intended, intended_boots, major_items, start_cores, start_items
-from dotasolved.lists import ability_table, answers, later_items, own_answers, second_build, small_items, sold
+from dotasolved.lists import ability_table, answers, final_build, later_items, matched, own_answers, second_build, small_items, sold
 from dotasolved.shrink import Decision, HERO, ITEM, TAUS, fit_family
 
 
@@ -343,14 +343,78 @@ def test_full_slots_say_what_gets_sold():
     build = lambda boots: [Fake([(200, boots)] + [(300 * n, k) for n, k in enumerate(path, 1)] + [(2300, "satanic")]) for _ in range(40)]
     rows = build("power_treads")
     for r in rows:
-        r.p["end"] = end
+        r.p["end"], r.p["bag"] = end, []
     got = sold(rows, path, "power_treads")
     assert got == {"n": 40, "items": [{"id": "mask_of_madness", "share": 1}]}  # Swift Blink still counts as Blink
     others = build("phase_boots")
     for r in others:
-        r.p["end"] = end[1:]
+        r.p["end"], r.p["bag"] = end[1:], []
     assert [x["id"] for x in sold(rows + others, path, "power_treads")["items"]] == ["mask_of_madness"]  # no Treads, none sold
     assert sold(rows, path[:4], "power_treads") is None  # a slot is free
+
+
+def late(sets, minutes=52, extra=()):
+    """One long game per inventory. Every game ends with exactly those items in the six slots."""
+    ids = {k: v["id"] for k, v in load()["items"].items()}
+    rows = []
+    for s in sets:
+        r = Fake([(300 * n, k) for n, k in enumerate((*s, *extra), 1)])
+        r.g.dur, r.p["end"], r.p["bag"] = minutes * 60, [ids[k] for k in s], []
+        rows.append(r)
+    return rows
+
+
+CORE = ("black_king_bar", "greater_crit", "harpoon", "satanic")
+
+
+def test_final_build_is_a_real_inventory_in_its_most_common_form():
+    swift, dagger, odd = (*CORE, "swift_blink", "power_treads"), (*CORE, "blink", "power_treads"), ("radiance", "heart", "manta", "skadi", "butterfly", "travel_boots")
+    rows = late([swift] * 25 + [dagger] * 15 + [odd] * 10)
+    for r in rows[:30]:
+        r.buys.append((100, "mask_of_madness"))
+    ids = {k: v["id"] for k, v in load()["items"].items()}
+    rows[0].p["bag"] = [ids["mask_of_madness"]]
+    got = final_build(rows, ["power_treads", "mask_of_madness", "basher"])
+    slots = {x["id"]: x for x in got["slots"]}
+    assert set(slots) == set(swift) and got["twins"] == 25 and got["n"] == 50 and got["after"] == 50
+    assert slots["swift_blink"]["share"] == .5 and slots["swift_blink"]["forms"] == [{"id": "blink", "share": .3}]
+    # named in the steps, but not here: only buyers count, and the backpack counts as kept
+    assert got["gone"] == [{"id": "mask_of_madness", "bought": 30, "kept": 1}, {"id": "basher", "bought": 0, "kept": 0}]
+    assert not {"blink", "swift_blink"} & {x["id"] for x in got["swaps"]} and all(x["for"] is None for x in got["swaps"])  # only 10 odd games
+
+
+def test_final_build_prefers_the_finished_item_to_its_part():
+    base = (*CORE, "power_treads")
+    got = final_build(late([(*base, "kaya")] * 2 + [(*base, "kaya_and_sange")] * 28 + [(*base, "yasha_and_kaya")] * 12))
+    assert "kaya_and_sange" in {x["id"] for x in got["slots"]}
+
+
+def test_one_item_fills_one_slot():
+    both, merged = frozenset({"phase_boots", "armlet", "blink"}), frozenset({"berserkers_sabatons", "swift_blink"})
+    assert matched(both, merged) == {"armlet": "berserkers_sabatons", "blink": "swift_blink"}
+    assert matched(merged, both) == {"berserkers_sabatons": "armlet", "swift_blink": "blink"}
+    assert matched(both, both) == {k: k for k in both}
+
+
+def test_final_build_is_as_big_as_the_usual_inventory():
+    three, five, six = CORE[:3], (*CORE, "power_treads"), (*CORE, "power_treads", "manta")
+    assert final_build(late([five] * 39)) == {"n": 0, "long": 39}
+    assert final_build(late([five] * 60, minutes=30)) == {"n": 0, "long": 0}  # short games never fill the slots
+    assert final_build(late([("blink",)] * 60)) == {"n": 0, "long": 60, "empty": True}
+    got = final_build(late([five] * 40 + [three] * 25 + [six] * 10, minutes=41, extra=["aghanims_shard"]))
+    assert got["size"] == 5 and got["n"] == 75 and got["after"] == 40
+    assert got["used"] == [{"id": "aghanims_shard", "share": 1}]
+    assert got["cost"] == sum(load()["items"][k]["cost"] for k in five)
+
+
+def test_final_build_names_a_replacement_only_beyond_luck():
+    base = (*CORE, "power_treads")
+    either = final_build(late([(*base, "monkey_king_bar")] * 40 + [(*base, "butterfly")] * 30))
+    assert either["swaps"] == [{"id": "butterfly", "share": .429, "for": "monkey_king_bar"}]
+    few = final_build(late([(*base, "monkey_king_bar")] * 40 + [(*base, "butterfly")] * 9))
+    assert few["swaps"] == [{"id": "butterfly", "share": .184, "for": None}]
+    other = final_build(late([(*CORE, "manta", "monkey_king_bar")] * 40 + [(*CORE, "manta", "travel_boots")] * 30))
+    assert other["swaps"] == [{"id": "travel_boots", "share": .429, "for": None, "boots": True}]  # boots replace only boots
 
 
 def test_a_move_during_the_patch_changes_the_common_pick():

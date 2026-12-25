@@ -3,6 +3,7 @@ to enemy heroes. These lists fill in where the decisions have too few games. The
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import lru_cache
 
 import numpy as np
 
@@ -14,6 +15,9 @@ HELD = 600                 # a big item counts as part of the build if it was us
 LATER_FLOOR = 0.12
 SLOTS = 6
 LONG = 2100                # later items are counted in games of 35 minutes or more
+FINAL_AFTER = (3000, 2700, 2400, LONG)  # a final build comes from the longest games that are enough
+ENOUGH_FINAL = 40          # that many of them
+BLINKS = {"blink", "arcane_blink", "overwhelming_blink", "swift_blink"}
 ENOUGH_LATE = 60           # that many of them, or the list looks at games that share fewer steps
 BIG_LEAD = 3.0             # thousand gold
 ROLES = {1: "core", 2: "core", 3: "core", 4: "support", 5: "support"}
@@ -91,13 +95,92 @@ def sold(rows: list[Row], path: list[str], boots: str | None) -> dict | None:
     if len(more) < config.MIN_PICKS:
         return None
     # An upgrade still holds the item it was built from.
-    left = [{x for k in r.p["end"] if k in names for x in (names[k], *items[names[k]]["parts"])} for r in more]
+    left = [{x for k in r.p["end"] + r.p["bag"] if k in names for x in (names[k], *items[names[k]]["parts"])} for r in more]
     out = []
     for k in [boots, *held]:
         had = [s for r, s in zip(more, left) if any(k == x for _, x in r.buys)]  # some take other boots or none
         if len(had) >= config.MIN_PICKS:
             out.append({"id": k, "share": round(sum(k not in s for s in had) / len(had), 3)})
     return {"n": len(more), "items": sorted((x for x in out if x["share"] >= 0.25), key=lambda x: -x["share"])[:3]}
+
+
+@lru_cache
+def built_from(item: str) -> frozenset:
+    """All items that went into this one, at any depth."""
+    parts = load()["items"].get(item, {}).get("parts", [])
+    return frozenset(parts).union(*(built_from(p) for p in parts))
+
+
+def same_slot(a: str, b: str) -> bool:
+    """An item and its upgrade fill the same slot of a build, and so do the three upgrades of Blink Dagger."""
+    return a == b or a in built_from(b) or b in built_from(a) or {a, b} <= BLINKS
+
+
+def matched(build: frozenset, held: frozenset) -> dict[str, str]:
+    """Which held item fills each slot of the build. A held item fills one slot at most, so boots and an
+    Armlet that became one item count once."""
+    out, left = {k: k for k in build & held}, sorted(held - build)
+    for k in sorted(build - held):
+        if x := next((x for x in left if same_slot(k, x)), None):
+            out[k] = x
+            left.remove(x)
+    return out
+
+
+def final_build(rows: list[Row], steps: list[str] = ()) -> dict:
+    """What the six slots look like late in the game.
+
+    Looks at the longest games that are enough. The build is as big as the usual inventory there: at least
+    half of the games hold that many big items or boots. Of the real inventories of that size it takes the
+    one with most in common with all the others. An upgrade or a part of an item counts half. So it is an
+    inventory that a real game ended with, and not a mix of items that nobody has held together. It shows
+    what players end with. It says nothing about what wins: a long game is won or lost for many reasons, and
+    there are too few of them to compare whole inventories. `steps` are the items that the page names before."""
+    items, cls = load()["items"], item_class()
+    names = {v["id"]: k for k, v in items.items()}
+    big = lambda k: cls.get(k) == "major" or k in BOOTS
+    have = lambda ids: frozenset(k for i in ids if (k := names.get(i)) and big(k))
+    after = next((t for t in FINAL_AFTER if sum(r.g.dur >= t for r in rows) >= ENOUGH_FINAL), None)
+    if not after:
+        return {"n": 0, "long": sum(r.g.dur >= LONG for r in rows)}
+    games = [(r, have(r.p["end"])) for r in rows if r.g.dur >= after]
+    n, sets = len(games), [s for _, s in games]
+    size = max(k for k in range(SLOTS + 1) if sum(len(s) >= k for s in sets) >= n / 2)
+    if size < 2:
+        return {"n": 0, "long": n, "empty": True}
+    exact = Counter(k for s in sets for k in s)
+    shoes = lambda k: k in BOOTS or bool(built_from(k) & BOOTS)
+    common = lambda s: sum(1 if k == x else 0.5 for t in sets for k, x in matched(s, t).items())
+    best = max(sorted((s for s in set(sets) if len(s) == size), key=sorted), key=common)
+    fill = [matched(best, s) for s in sets]
+    slots = []
+    for k in sorted(best, key=lambda k: (-exact[k], k)):
+        forms = Counter(f[k] for f in fill if f.get(k, k) != k)
+        slots.append({"id": k, "share": round(exact[k] / n, 3), "forms": [{"id": x, "share": round(m / n, 3)} for x, m in forms.most_common(2) if m >= 0.1 * n]})
+    gone = []
+    for k in dict.fromkeys(steps):
+        if not any(same_slot(k, x) for x in best):
+            kept = [any(k == x or k in built_from(x) for x in have(r.p["end"] + r.p["bag"])) for r, _ in games if any(x == k for _, x in r.buys)]
+            gone.append({"id": k, "bought": len(kept), "kept": sum(kept)})
+    swaps = []
+    for k, m in exact.most_common():
+        if m < 0.15 * n or any(k == g["id"] for g in gone) or any(same_slot(k, x) for x in best):
+            continue
+        # In place of what? Something that most of these games lack, and lack more often than luck would explain.
+        w, gap = np.array([k in s for s in sets]), {}
+        if min(w.sum(), (~w).sum()) >= 15:
+            for x in best:
+                has = np.array([x in f for f in fill])
+                p, there = has.mean(), has[w].mean()
+                if there < 0.5 and shoes(k) == shoes(x):
+                    gap[x] = (has[~w].mean() - there) / np.sqrt(max(p * (1 - p), 0.02) * (1 / w.sum() + 1 / (~w).sum()))
+        out = max(sorted(gap), key=gap.get, default=None)
+        swaps.append({"id": k, "share": round(m / n, 3), "for": out if out and gap[out] >= 3 else None} | ({"boots": True} if shoes(k) else {}))
+    used = [(k, sum(any(x == k for _, x in r.buys) for r, _ in games)) for k in ("aghanims_shard", "ultimate_scepter_2", "moon_shard")]
+    last = [max(ts) for r, s in games if (ts := [t for t, k in r.buys if k in s])]
+    return {"n": n, "after": after // 60, "size": size, "twins": sum(s == best for s in sets), "cost": sum(items[k]["cost"] for k in best),
+            "slots": slots, "swaps": swaps[:6], "gone": gone, "used": [{"id": k, "share": round(m / n, 3)} for k, m in used if m >= 0.1 * n],
+            "last": minutes(last) if last else None}
 
 
 def next_item(rows: list[Row]) -> dict | None:

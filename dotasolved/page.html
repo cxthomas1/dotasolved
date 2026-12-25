@@ -41,6 +41,7 @@ summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:n
 .alt em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--soft)}.alt.pick strong{color:var(--ink)}.alt strong{font-weight:500;color:var(--soft)}.alt.pick strong{font-weight:700}
 .ci{position:relative;height:16px}.ci::before{content:"";position:absolute;inset:0 auto 0 50%;width:1px;background:var(--soft)}
 .ci i{position:absolute;top:7px;height:2px;background:var(--soft)}.ci u{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
+.bag{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:440px;margin:14px 0;padding:12px;background:var(--panel);border-radius:8px}.bag>div{display:grid;gap:6px;align-content:start;background:var(--deep);border-radius:6px;padding:8px;font-size:15px;line-height:1.25}.bag .ico{width:100%;height:auto;aspect-ratio:88/64;font-size:18px}.bag span{color:var(--soft);font-size:14px}.bag b{font-weight:500}.bag .free{border:2px dashed var(--line);background:none;color:var(--soft);place-content:center;text-align:center;overflow-wrap:anywhere}
 .no{color:var(--soft);padding:8px 0;margin:0}
 .set{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}.set div{display:grid;justify-items:center;width:76px;font-size:14px;line-height:1.2;text-align:center;gap:4px;align-content:start}
 .skills{overflow-x:auto}.skills table{border-collapse:separate;border-spacing:3px;font-size:15px}.skills th{font-weight:500;text-align:start;padding-inline-end:10px;white-space:nowrap;position:sticky;left:0;background:var(--bg)}
@@ -168,6 +169,17 @@ function itemSection(b,p){let s=`<section><h3>Boots and big items</h3><p>Each st
  if(b.second){const x=b.second,none=x.boots==='none',B0=esc(item(b.boots.pick));s+=`<p class="no">Another build: ${num(x.n)} games of 35+ minutes (${pct(x.share)}) ${none?'never upgraded boots':`took ${esc(item(x.boots))}`} and went with different items. By minute 35: ${x.items.map(o=>`${esc(item(o.id))} ${pct(o.share)} (${pct(o.usual)} with ${B0})`).join(', ')}.</p>`}
  return s+'</section>'}
 
+// The six slots late in the game, drawn like the inventory in the game: three on top of three.
+function finalSection(b){const f=b.final,W='<section><h3>Final build</h3>',few=['','','two','three','four','five','six'][f.size];
+ if(!f.n)return W+`<p class="no">Not enough data. ${f.empty?'Most long games here ended with fewer than two big items.':`${games(f.long)} here lasted 35 minutes or more, and ${R.final} are needed.`}</p></section>`;
+ const share=o=>`${esc(item(o.id))} ${pct(o.share)}`,free=6-f.size,extra=f.swaps.filter(o=>!o.for&&!o.boots);
+ return W+`<p>One real example of the slots late in the game, from ${games(f.n)} of ${f.after}+ minutes. It shows what players end with, not what wins.</p>
+ <div class="bag">${f.slots.map(o=>`<div>${icon(o.id)}<b>${esc(item(o.id))}</b><span>${pct(o.share)} end with it${o.forms.length?`, ${o.forms.map(x=>`${pct(x.share)} with ${esc(item(x.id))}`).join(', ')}`:''}</span></div>`).join('')}${[...Array(free)].map((_,i)=>`<div class="free">Open in most games${extra[i]?`<span>${esc(item(extra[i].id))} in ${pct(extra[i].share)}</span>`:''}</div>`).join('')}</div>
+ <p>${free?`These games usually end with ${few} big items or boots. Of the inventories with ${few}`:'These games usually end with six big items or boots. Of those inventories'}, this one has the most in common with the rest. ${f.twins>1?`${num(f.twins)} games`:'One game'} ended with exactly this set. It costs ${num(f.cost)} gold.${f.last?` Over all ${games(f.n)}, the last big item or boots came ${span(f.last)}.`:''}</p>`
+ +(f.swaps.length?`<p class="no">Not in this example, but also common at the end: ${f.swaps.map(o=>share(o)+(o.for?` (mostly in place of ${esc(item(o.for))})`:'')).join(', ')}.</p>`:'')
+ +(f.gone.length?`<p class="no">In the steps above, but not in this example: ${f.gone.map(o=>`${esc(item(o.id))} (${o.bought?`bought in ${games(o.bought)}, still there at the end in ${num(o.kept)}`:'not bought in these games'})`).join(', ')}.</p>`:'')
+ +(f.used.length?`<p class="no">In these long games players also bought, without using a slot: ${f.used.map(share).join(', ')}.</p>`:'')+'</section>'}
+
 function laneSection(b,p){if(!b.early.length&&!b.support)return '';
  return `<section><h3>Small items by minute 15</h3>${b.early.length?`<p>How often each is finished by then, and when${b.early_after?`, in games with ${esc(item(b.early_after))} as the first big item`:''}.</p>${usage(b.early,o=>`${pct(o.share)} · ${Math.round(o.med)}&nbsp;min${o.second?`<br>second ${pct(o.second.share)} · ${Math.round(o.second.med)}&nbsp;min`:''}${o.into?`<br>→ ${esc(item(o.into))}`:''}`)}`:''}${b.support?`<p style="margin:12px 0 0">By minute 15 the average player here has bought ${b.support.observer} Observer Wards and ${b.support.sentry} Sentry Wards. ${pct(b.support.smoke)} bought Smoke of Deceit and ${pct(b.support.dust)} Dust of Appearance.</p>`:''}</section>`}
 
@@ -183,6 +195,7 @@ function glance(b,ab,tn){const fig=(k,t)=>`<figure title="${esc(item(k))}">${ico
  const rows=[];if(b.boots.status==='ok')rows.push([b.boots.when.med,fig(b.boots.pick,Math.round(b.boots.when.med)+' min')]);
  const path=[];b.slots.forEach(r=>{if(r.status!=='ok')return;const l=r.split?rivals(r).filter(o=>!o.lost):[];rows.push([r.when.med,l.length?l.map(o=>fig(o.id,pct(o.now)+(parent(o.id,path)?'<br>upgrade':'')+(r.trend?`<br>last ${r.trend.days} days`:''))).join('<span class="or">or</span>'):fig(r.pick,Math.round(r.when.med)+' min'+(r.upgrades?'<br>upgrade':''))]);path.push(r.pick)});
  if(rows.length)L.push(['Items',rows.sort((x,y)=>x[0]-y[0]).map(x=>x[1]).join('')]);
+ if(b.final.n)L.push(['Final build',b.final.slots.map(o=>fig(o.id,pct(o.share))).join('')+`<span class="or">One example. The numbers show how many games of ${b.final.after}+ min end with each item.</span>`]);
  const t=b.talents.map((r,i)=>r.status==='ok'?`<span><span class="or">${[10,15,20,25][i]}</span> ${esc(tn(r.pick))}</span>`:'').filter(Boolean);if(t.length)L.push(['Talents',t.join('<span class="or">·</span>')]);
  return `<div class="glance">${L.length?`<dl>${L.map(([a,c])=>`<dt>${a}</dt><dd>${c}</dd>`).join('')}</dl>`:''}<p>${all.length?`${num(all.length)} choices have enough games. In ${tested?num(tested):'none'} of them an alternative was common enough to test${tested?sw?`, and ${sw===1?'one was':num(sw)+' were'} better than the common pick`:', and none proved better than the common pick':''}. Without such a finding, the pick is only the most common choice of Divine 5 and Immortal players.`:'No choice has enough games yet.'}</p></div>`}
 
@@ -194,7 +207,7 @@ function build(id,pos){
  s+=glance(b,ab,tn);
  if(!focus(id)&&!E.focus_done)s+=`<p class="no">${esc(h.name)} is not a focus hero yet. All games here also have a focus hero in them, and there are few, so expect gaps.</p>`;
  if(d.note)s+=`<p class="no">${esc(d.note)}</p>`;
- s+=startSection(b)+abilitySection(b,ab)+laneSection(b,pos)+itemSection(b,pos)+againstSection(b,pos);
+ s+=startSection(b)+abilitySection(b,ab)+laneSection(b,pos)+itemSection(b,pos)+finalSection(b)+againstSection(b,pos);
  s+=`<section><h3>Talents</h3>${[25,20,15,10].map((l,i)=>{const r=b.talents[3-i];if(r.status!=='ok')return none('Level '+l,r);const o=r.options.find(x=>x.id!==r.pick);
   return line(r,tn,`<span class="ico" style="font-size:18px">${l}</span>`)+(o&&o.share>=.25&&r.grade!=='high'&&r.reason!=='better'?`<p class="also" style="margin:-4px 0 10px 64px;color:var(--soft);font-size:15px">The other one, ${esc(tn(o.id))}, is taken in ${pct(o.share)}.</p>`:'')}).join('')}</section>`;
  s+=`<section><h3>Neutral items</h3><p>Each game offers 4 of the 12 artifacts per tier, so even a favourite rarely passes a third of games. Work down the list and take the first one you are offered. From tier 2 you can also keep your current artifact, and the list ends where players prefer that. Enchantments are a free choice.</p>${b.neutrals.map(n=>`<div class="two"><div>${artifact(n)}</div><div>${n.enchant.status==='ok'?line(n.enchant,item,icon(n.enchant.pick),`Tier ${n.tier} enchantment · `):none(`Tier ${n.tier} enchantment`,n.enchant)}</div></div>`).join('')}</section>`;

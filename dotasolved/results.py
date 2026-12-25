@@ -11,7 +11,7 @@ from .constants import load
 from .games import start_items
 from .lists import minutes
 
-NOTES = {"Lone Druid": "Items cover the hero and the bear together. The data does not say who carries what."}
+NOTES = {"Lone Druid": "Items cover the hero and the bear together. The data does not say who carries what. Only the final build leaves the bear out."}
 
 
 def slim(rec: dict) -> dict:
@@ -70,7 +70,7 @@ def hero_position(e: Engine, key, path, pairs) -> dict:
         "start": start_data(e, key, rows), "early": lists.small_items(first if len(first) >= config.MIN_DECISIONS else rows), "boots": boots | {"never": lists.no_boots(rows)},
         "slots": slots, "later": lists.later_items(same, path, boots.get("pick")) | {"steps": steps},
         "sold": lists.sold(same, path, boots.get("pick")) if steps == len(path) else None, "early_after": path[0] if len(first) >= config.MIN_DECISIONS else None, "shard": lists.shard(same), "branches": branches,
-        "second": lists.second_build(rows, boots.get("pick")), "against": lists.own_answers(rows, pairs),
+        "second": lists.second_build(rows, boots.get("pick")), "final": lists.final_build(rows, [k for k in (boots.get("pick"), *path, *(s["pick"] for s in slots if s["status"] == "ok" and s.get("split"))) if k]), "against": lists.own_answers(rows, pairs),
         "max1": m1, "max2": m2, "skills": lists.ability_table(rows, m1.get("pick"), m2.get("pick")),
         "talents": [slim(e.recommend(("talent", h, pos, t))) for t in (1, 2, 3, 4)],
         "neutrals": [{"tier": t, "artifact": slim(e.recommend(("artifact", h, pos, t))),
@@ -148,7 +148,7 @@ def collect(store, crawler) -> dict:
            "first": min((r["start"] for r in records), default=None), "matches": len(records), "heroes": heroes,
            "estimate": crawler.estimate(), "dropped": store.counts(), "target": config.TARGET_GAMES,
            "focus_target": config.FOCUS_GAMES, "focus": crawler.focus,
-           "rules": {"min_decisions": config.MIN_DECISIONS, "min_picks": config.MIN_PICKS, "min_players": config.MIN_PLAYERS,
+           "rules": {"min_decisions": config.MIN_DECISIONS, "min_picks": config.MIN_PICKS, "min_players": config.MIN_PLAYERS, "final": lists.ENOUGH_FINAL,
                      "min_rank": config.MIN_RANK, "position_share": config.POSITION_SHARE}}
     if len(records) >= config.MIN_MATCHES:  # the win-chance model needs this much before any verdict means something
         e = Engine(records)
